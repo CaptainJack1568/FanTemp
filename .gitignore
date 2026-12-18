@@ -1,0 +1,17 @@
+/.tools/
+/LiteMonitor-1.3.6/
+/FanCtrl-1.8.0/
+/Argus-0.9.1/
+data/
+/dist/
+/发布/
+/artifacts/
+**/obj/
+**/bin/
+.vs/
+*.user
+*.suo
+settings.json*
+FanTemp_Error.log
+HardwareHistory.json
+TrafficHistory.json

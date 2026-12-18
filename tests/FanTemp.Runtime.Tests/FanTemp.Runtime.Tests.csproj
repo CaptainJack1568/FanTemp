@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FanTemp.FanControl/FanTemp.FanControl.csproj" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre686" />
+    <Compile Include="../../src/FanTemp/src/System/HardwareServices/FanRuntimeOutputs.cs" Link="FanRuntimeOutputs.cs" />
+    <Compile Include="../../src/FanTemp/src/System/HardwareServices/FanRuntime.cs" Link="FanRuntime.cs" />
+    <Compile Include="../../src/FanTemp/src/System/HardwareServices/SensorTemperature.cs" Link="SensorTemperature.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FanTemp.FanControl/FanTemp.FanControl.csproj" />
+    <Project Path="src/FanTemp/FanTemp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FanTemp.FanControl.Tests/FanTemp.FanControl.Tests.csproj" />
+    <Project Path="tests/FanTemp.Runtime.Tests/FanTemp.Runtime.Tests.csproj" />
+    <Project Path="tests/FanTemp.UI.Tests/FanTemp.UI.Tests.csproj" />
+  </Folder>
+</Solution>

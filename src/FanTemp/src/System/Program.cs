@@ -1,0 +1,148 @@
+using System;
+using System.IO;
+using System.Threading; // 必须引用：用于 Mutex
+using System.Windows.Forms;
+using FanTemp.src.SystemServices;
+
+namespace FanTemp
+{
+    internal static class Program
+    {
+        // 保持 Mutex 引用，防止被 GC 回收
+        private static Mutex? _mutex = null;
+
+        [STAThread]
+        static void Main()
+        {
+            // =================================================================
+            // ★★★ 1. 单实例互斥锁 (基于文件路径的版本) - 修正版 ★★★
+            // =================================================================
+            bool createNew;
+            string mutexName;
+
+            try
+            {
+                // [修正] 使用 Process 获取真实路径，解决单文件发布路径为空的问题
+                string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+
+                if (string.IsNullOrEmpty(exePath))
+                {
+                    mutexName = "Global\\FanTemp_SingleInstance_Mutex_UniqueKey";
+                }
+                else
+                {
+                    string appFolderPath = Path.GetDirectoryName(exePath);
+
+                    string sanitizedPath = appFolderPath?.ToLower()
+                                                        .Replace('\\', '_')
+                                                        .Replace(':', '_')
+                                                        .Replace('/', '_')
+                                                        .Replace(' ', '_');
+
+                    // [建议] 增加哈希或长度截断，防止路径过长导致 Mutex 名称超过系统限制 (260字符) 从而抛出异常进入 catch
+                    // 这里简单处理：如果生成的名称太长，就取路径的 HashCode 混淆一下
+                    string baseName = $"Global\\FanTemp_SingleInstance_{sanitizedPath}_Mutex";
+                    if (baseName.Length > 250) 
+                    {
+                         // 如果路径太长，使用路径的哈希值来保证唯一性且不超长
+                         baseName = $"Global\\FanTemp_SingleInstance_{sanitizedPath.GetHashCode()}_Mutex";
+                    }
+                    
+                    mutexName = baseName;
+                }
+
+                _mutex = new Mutex(true, mutexName, out createNew);
+            }
+            catch (Exception ex)
+            {
+                // 记录一下异常（可选），方便调试为什么会创建失败
+                // LogCrash(ex, "Mutex_Creation_Failed"); 
+                
+                // 回退策略
+                mutexName = "Global\\FanTemp_SingleInstance_Mutex_UniqueKey";
+                _mutex = new Mutex(true, mutexName, out createNew);
+            }
+
+            if (!createNew)
+            {
+                return; 
+            }
+
+            // =================================================================
+            // ★★★ 2. 注册全局异常捕获事件 (保留你的原始逻辑) ★★★
+            // =================================================================
+            // 捕获 UI 线程的异常
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += Application_ThreadException;
+            
+            // 捕获非 UI 线程（后台线程）的异常
+            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+
+            // =================================================================
+            // ★★★ 3. 启动应用 ★★★
+            // =================================================================
+            try
+            {
+                ApplicationConfiguration.Initialize();
+                Application.Run(new MainForm());
+            }
+            finally
+            {
+                StopFanControl();
+
+                // 显式释放锁
+                _mutex?.ReleaseMutex();
+                _mutex?.Dispose();
+            }
+        }
+
+        // 先交还硬件控制，再记录异常或等待用户关闭错误提示。
+        static void StopFanControl()
+        {
+            try { HardwareMonitor.Instance?.Fans.Stop(); }
+            catch (Exception ex) { LogCrash(ex, "FanControl_Stop"); }
+        }
+
+        // --- 异常处理委托 ---
+        static void Application_ThreadException(object sender, ThreadExceptionEventArgs e)
+        {
+            StopFanControl();
+            LogCrash(e.Exception, "UI_Thread");
+        }
+
+        static void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            StopFanControl();
+            LogCrash(e.ExceptionObject as Exception, "Background_Thread");
+        }
+
+        // --- 写入 crash.log 的核心方法 ---
+        static void LogCrash(Exception? ex, string source)
+        {
+            if (ex == null) return;
+
+            try
+            {
+                Directory.CreateDirectory(PortablePaths.DataDirectory);
+                string logPath = PortablePaths.ErrorLog;
+                
+                string errorMsg = "==================================================\n" +
+                                  $"[Time]: {DateTime.Now}\n" +
+                                  $"[Source]: {source}\n" +
+                                  $"[Message]: {ex.Message}\n" +
+                                  $"[Stack]:\n{ex.StackTrace}\n" +
+                                  "==================================================\n\n";
+
+                File.AppendAllText(logPath, errorMsg);
+
+                // 只有真的崩了才弹窗提示用户
+                MessageBox.Show($"程序遇到致命错误！\n错误日志已保存至：{logPath}\n\n原因：{ex.Message}", 
+                                "FanTemp Crash", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch 
+            {
+                // 如果日志都写不进去，通常是磁盘满了或权限极度受限，只能忽略
+            }
+        }
+    }
+}

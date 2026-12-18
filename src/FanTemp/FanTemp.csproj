@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>resources/assets/app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>FanTemp</Product>
+    <Description>Hardware monitoring and fan control</Description>
+    <PublishTrimmed>false</PublishTrimmed>
+    <SatelliteResourceLanguages>de;es;fr;ja;ko;ru;zh-Hant;zh-Hans</SatelliteResourceLanguages>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre686" />
+    <ProjectReference Include="../FanTemp.FanControl/FanTemp.FanControl.csproj" />
+    <InternalsVisibleTo Include="FanTemp.UI.Tests" />
+    <EmbeddedResource Include="resources/assets/tray-*.ico" LogicalName="Tray.%(Filename)%(Extension)" />
+    <Content Include="resources/lang/*.json;resources/themes/*.json;resources/plugins/*.json"
+             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="resources/PresentMon/PresentMon.exe;resources/PresentMon/LICENSE.txt;resources/PresentMon/THIRD_PARTY.txt"
+             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md" Link="resources/licenses/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <!-- Check the SDK's bundle inputs while the individual libraries are still available. -->
+  <Target Name="CheckFanTempBundle" BeforeTargets="GenerateSingleFileBundle"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <_ExpectedBundleFile Include="FanTemp.dll;FanTemp.FanControl.dll;FanTemp.deps.json;FanTemp.runtimeconfig.json;LibreHardwareMonitorLib.dll;Mono.Posix.NETStandard.dll;MonoPosixHelper.dll;libMonoPosixHelper.dll" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(SelfContained)' == 'true'">
+      <_WinFormsLanguage Include="$(SatelliteResourceLanguages)" />
+      <_ExpectedBundleFile Include="System.Private.CoreLib.dll;System.Windows.Forms.dll" />
+      <_ExpectedBundleFile Include="@(_WinFormsLanguage->'%(Identity)\System.Windows.Forms.resources.dll')" />
+    </ItemGroup>
+    <ItemGroup>
+      <_BundledFramework Include="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' == 'System.Private.CoreLib.dll' or '%(FilesToBundle.RelativePath)' == 'System.Windows.Forms.dll'" />
+      <_ExpectedBundleFile Remove="@(FilesToBundle->'%(RelativePath)')" />
+    </ItemGroup>
+    <Error Condition="'@(_ExpectedBundleFile)' != ''" Text="Missing portable bundle inputs: @(_ExpectedBundleFile)" />
+    <Error Condition="'$(SelfContained)' != 'true' and '@(_BundledFramework)' != ''" Text="Unexpected runtime libraries in framework-dependent bundle: @(_BundledFramework)" />
+  </Target>
+</Project>
