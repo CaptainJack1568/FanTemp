@@ -11,10 +11,12 @@ public class ComponentProcessor(IComputer computer)
     private readonly List<(ISensor Sensor, int Rank)> _temperatures = [];
     private ISensor? _totalLoad, _averageClock, _packagePower, _coresPower;
     private bool _mapped;
+    internal bool UsingCorePowerOnly { get; private set; }
 
     public void ClearCache()
     {
         _mapped = false;
+        UsingCorePowerOnly = false;
         _loads.Clear();
         _clocks.Clear();
         _temperatures.Clear();
@@ -102,10 +104,15 @@ public class ComponentProcessor(IComputer computer)
     public float? GetCpuPower()
     {
         MapCpu();
+        UsingCorePowerOnly = false;
         // LHM already divides the RAPL energy change by elapsed seconds.
         var package = _packagePower?.Value;
         if (package is > 0 and <= 600) return package;
-        if (_coresPower?.Value is float cores and >= 0 and <= 600) return cores;
+        if (_coresPower?.Value is float cores and >= 0 and <= 600)
+        {
+            UsingCorePowerOnly = true;
+            return cores;
+        }
         return package == 0 ? 0 : null;
     }
 

@@ -75,6 +75,27 @@ internal sealed class NvidiaPowerSamples : IDisposable
         return bus <= 255 && device <= 31 && function <= 7 ? $"{bus:X2}:{device:X2}.{function:X}" : null;
     }
 
+    // Read on calibration refresh only. Optional NVML entry points vary by driver.
+    internal (float? Clock, float? Power) ReadLimits()
+    {
+        if (_device == 0) return default;
+        float? clock = null, power = null;
+        try
+        {
+            const int GraphicsClock = 0;
+            if (nvmlDeviceGetMaxClockInfo(_device, GraphicsClock, out uint mhz) == 0 && mhz is >= 100 and <= 10000)
+                clock = mhz;
+        }
+        catch (EntryPointNotFoundException) { }
+        try
+        {
+            if (nvmlDeviceGetEnforcedPowerLimit(_device, out uint mw) == 0 && mw is >= 1000 and <= 1_200_000)
+                power = mw / 1000f;
+        }
+        catch (EntryPointNotFoundException) { }
+        return (clock, power);
+    }
+
     internal float? ReadWatts()
     {
         if (_device == 0) return null;
@@ -127,6 +148,10 @@ internal sealed class NvidiaPowerSamples : IDisposable
         out uint value, ref uint length, uint flags);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("nvml.dll", ExactSpelling = true)]
     private static extern int nvmlDeviceGetName(nint device, StringBuilder name, uint length);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("nvml.dll", ExactSpelling = true)]
+    private static extern int nvmlDeviceGetMaxClockInfo(nint device, int type, out uint mhz);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("nvml.dll", ExactSpelling = true)]
+    private static extern int nvmlDeviceGetEnforcedPowerLimit(nint device, out uint milliwatts);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("nvml.dll")]
     private static extern int nvmlDeviceGetSamples(nint device, int type, ulong since, out int valueType,
         ref uint count, [Out] Sample[] samples);

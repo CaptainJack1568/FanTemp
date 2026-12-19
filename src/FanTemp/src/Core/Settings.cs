@@ -124,22 +124,13 @@ namespace FanTemp
         public bool ExcludeSmbFromTotals { get; set; } = true;
         
         // ====== 记录与报警 ======
-        public float RecordedMaxCpuPower { get; set; } = 65.0f;
-        public float RecordedMaxCpuClock { get; set; } = 4200.0f;
-        public float RecordedMaxGpuPower { get; set; } = 100.0f;
-        public float RecordedMaxGpuClock { get; set; } = 1800.0f;
+        // Only explicit overrides travel with the portable configuration.
+        public Dictionary<string, float> ManualCalibration { get; set => field = value ?? new(); } = new();
+        internal CalibrationReadings DetectedLimits { get; set; } = CalibrationReadings.Empty;
         
         // ★★★ [新增] FPS 固定最大值 (用于进度条上限，推荐 144) ★★★
         public float RecordedMaxFps { get; set; } = 144.0f;
 
-        // ★★★ [新增] 风扇最大值记录 ★★★
-        public float RecordedMaxCpuFan { get; set; } = 4000;
-        public float RecordedMaxCpuPump { get; set; } = 5000; // 水冷最大转速 (用于百分比计算)
-        public float RecordedMaxGpuFan { get; set; } = 3500;
-        public float RecordedMaxChassisFan { get; set; } = 3000;
-
-        public bool MaxLimitTipShown { get; set; } = false;
-        
         public bool AlertTempEnabled { get; set; } = true;
         public int AlertTempThreshold { get; set; } = 80;
 
@@ -152,7 +143,6 @@ namespace FanTemp
         [JsonIgnore] public DateTime LastAlertTime { get; set; } = DateTime.MinValue;
         [JsonIgnore] public long SessionUploadBytes { get; set; } = 0;
         [JsonIgnore] public long SessionDownloadBytes { get; set; } = 0;
-        [JsonIgnore] public DateTime LastAutoSaveTime { get; set; } = DateTime.MinValue;
 
         public Dictionary<string, string> GroupAliases { get; set; } = new Dictionary<string, string>();
         public List<MonitorItemConfig> MonitorItems { get; set; } = new List<MonitorItemConfig>();
@@ -198,7 +188,9 @@ namespace FanTemp
         public Settings DeepClone()
         {
             var json = System.Text.Json.JsonSerializer.Serialize(this);
-            return System.Text.Json.JsonSerializer.Deserialize<Settings>(json) ?? new Settings();
+            var copy = System.Text.Json.JsonSerializer.Deserialize<Settings>(json) ?? new Settings();
+            copy.DetectedLimits = DetectedLimits;
+            return copy;
         }
     }
 

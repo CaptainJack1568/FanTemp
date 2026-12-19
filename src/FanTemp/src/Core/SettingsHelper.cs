@@ -463,31 +463,5 @@ namespace FanTemp
         {
             return settings.MonitorItems.Any(x => x.Key.StartsWith(keyPrefix, StringComparison.OrdinalIgnoreCase) && (x.VisibleInPanel || x.VisibleInTaskbar));
         }
-
-        public static void UpdateMaxRecord(this Settings settings, string key, float val)
-        {
-            bool changed = false;
-            if (val <= 0 || float.IsNaN(val) || float.IsInfinity(val)) return;
-            
-            if (key.Contains("Clock") && val > 10000) return; 
-            if (key.Contains("Power") && val > 1000) return;
-            if ((key.Contains("Fan") || key.Contains("Pump")) && val > 10000) return;
-
-            if (key == "CPU.Power" && val > settings.RecordedMaxCpuPower) { settings.RecordedMaxCpuPower = val; changed = true; }
-            else if (key == "CPU.Clock" && val > settings.RecordedMaxCpuClock) { settings.RecordedMaxCpuClock = val; changed = true; }
-            else if (key == "GPU.Power" && val > settings.RecordedMaxGpuPower) { settings.RecordedMaxGpuPower = val; changed = true; }
-            else if (key == "GPU.Clock" && val > settings.RecordedMaxGpuClock) { settings.RecordedMaxGpuClock = val; changed = true; }
-            
-            else if (key == "CPU.Fan" && val > settings.RecordedMaxCpuFan) { settings.RecordedMaxCpuFan = val; changed = true; }
-            else if (key == "CPU.Pump" && val > settings.RecordedMaxCpuPump) { settings.RecordedMaxCpuPump = val; changed = true; }
-            else if (key == "GPU.Fan" && val > settings.RecordedMaxGpuFan) { settings.RecordedMaxGpuFan = val; changed = true; }
-            else if (key == "CASE.Fan" && val > settings.RecordedMaxChassisFan) { settings.RecordedMaxChassisFan = val; changed = true; }
-            
-            if (changed && (DateTime.Now - settings.LastAutoSaveTime).TotalSeconds > 30)
-            {
-                settings.Save();
-                settings.LastAutoSaveTime = DateTime.Now;
-            }
-        }
     }
 }

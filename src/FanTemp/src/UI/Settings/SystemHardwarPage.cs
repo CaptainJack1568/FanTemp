@@ -21,9 +21,11 @@ namespace FanTemp.src.UI.SettingsPage
         private bool _clockPending, _voltagePending;
         private bool _loadingSources;
         private readonly Dictionary<string, LiteComboBox> _temperatureBoxes = new();
+        private readonly HashSet<string> _temperaturePending = new();
         private readonly Dictionary<string, LiteComboBox> _fanBoxes = new();
+        private readonly List<CalibrationEditor> _calibration = new();
+        private CalibrationReadings? _shownLimits;
         private IReadOnlyList<FanReadings.Source>? _sources;
-        private string? _openSource;
 
         public SystemHardwarPage()
         {
@@ -48,7 +50,6 @@ namespace FanTemp.src.UI.SettingsPage
             base.OnShow();
             if (Config == null) return;
             _sources = null;
-            _openSource = null;
             RefreshCpuClocks();
             RefreshCpuVoltages();
             PopulateAsyncData();
@@ -64,7 +65,8 @@ namespace FanTemp.src.UI.SettingsPage
             void EnableSelectors(bool enabled)
             {
                 _cbDisk.Enabled = _cbGpu.Enabled = _cbNet.Enabled = enabled;
-                foreach (var box in _temperatureBoxes.Values) box.Enabled = enabled;
+                foreach (var (key, box) in _temperatureBoxes)
+                    box.Enabled = enabled && !_temperaturePending.Contains(key);
             }
 
             _loadingSources = true;
@@ -91,7 +93,8 @@ namespace FanTemp.src.UI.SettingsPage
                     StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
                 if (selected == null && byName.Length == 1) selected = byName[0];
                 FillOptions(_cbGpu, gpus.Select(g => (g.Value, g.Label)), selected?.Value ?? Config.PreferredGpu);
-                foreach (string key in _temperatureBoxes.Keys) RefreshTemperatureSource(key);
+                _temperaturePending.UnionWith(_temperatureBoxes.Keys);
+                RefreshPendingTemperatures(monitor.ListTemperatureSources);
             }
             catch (Exception ex)
             {
@@ -105,26 +108,14 @@ namespace FanTemp.src.UI.SettingsPage
             }
         }
 
-        internal void OpenSource(string key)
-        {
-            _openSource = key;
-            if (_sources is { Count: > 0 }) ShowSource();
-        }
-
-        private void ShowSource()
-        {
-            if (_openSource == null || !Visible || !_fanBoxes.TryGetValue(_openSource, out var box)) return;
-            _openSource = null;
-            _container.ScrollControlIntoView(box);
-            box.Inner.Focus();
-            box.Inner.DroppedDown = true;
-        }
-
         internal void RefreshSources(IReadOnlyList<FanReadings.Source> sources)
         {
+            if (_shownLimits != Config.DetectedLimits) RefreshCalibration();
             // Retry only while discovery is pending, using the existing settings refresh.
             if (_clockPending && !_cbClock.Inner.DroppedDown) RefreshCpuClocks();
             if (_voltagePending && !_cbVoltage.Inner.DroppedDown) RefreshCpuVoltages();
+            if (!_loadingSources && _temperaturePending.Count > 0 && HardwareMonitor.Instance is { } monitor)
+                RefreshPendingTemperatures(monitor.ListTemperatureSources);
             // Keep the list stable while the user is choosing a port.
             if (_fanBoxes.Values.Any(box => box.Inner.DroppedDown)) return;
             if (_sources == null || !_sources.SequenceEqual(sources) ||
@@ -133,7 +124,6 @@ namespace FanTemp.src.UI.SettingsPage
                 _sources = sources;
                 foreach (var (key, box) in _fanBoxes) FillSources(key, box, sources);
             }
-            if (sources.Count > 0) ShowSource();
         }
 
         private string Preference(string key) => key switch
@@ -208,15 +198,16 @@ namespace FanTemp.src.UI.SettingsPage
             if (fan) _fanBoxes.Add(key, box);
             else if (key is "CPU.Clock" or "CPU.Voltage")
             {
-                box.Parent!.Visible = false;
                 if (key == "CPU.Clock")
                 {
                     _cbClock = box;
+                    box.Enabled = false;
                     box.Inner.DropDown += (_, _) => RefreshCpuClocks();
                 }
                 else
                 {
                     _cbVoltage = box;
+                    box.Parent!.Visible = false;
                     box.Inner.DropDown += (_, _) => RefreshCpuVoltages();
                 }
             }
@@ -224,7 +215,7 @@ namespace FanTemp.src.UI.SettingsPage
             {
                 _temperatureBoxes.Add(key, box);
                 // Read the latest cached temperatures on demand, without polling sensors here.
-                box.Inner.DropDown += (_, _) => RefreshTemperatureSource(key, keepOnTimeout: true);
+                box.Inner.DropDown += (_, _) => RefreshTemperatureSource(key);
             }
 
             // Keep the closed selector compact. The open list shows current readings.
@@ -260,10 +251,13 @@ namespace FanTemp.src.UI.SettingsPage
         {
             _clockPending = options == null;
             if (options == null) return;
-            _cbClock.Parent!.Visible = options.Count > 0;
-            // With a uniform CPU, the voltage selector flows into the left column.
-            _cbVoltage.Parent!.Margin = options.Count > 0 ? SourceRightMargin : _cbClock.Parent.Margin;
-            if (options.Count == 0) return;
+            _cbClock.Enabled = options.Count > 0;
+            if (options.Count == 0)
+            {
+                // A uniform CPU uses overall speed. Retain any group saved on another PC.
+                FillOptions(_cbClock, options, "");
+                return;
+            }
 
             // Keep an unavailable preference distinct from explicitly choosing automatic.
             string current = Config.PreferredCpuClock;
@@ -283,21 +277,41 @@ namespace FanTemp.src.UI.SettingsPage
             FillOptions(_cbVoltage, options, Config.PreferredCpuVoltage, "Menu.CpuVoltageAuto");
         }
 
-        private void RefreshTemperatureSource(string key, bool keepOnTimeout = false)
+        private string TemperatureDevice(string key) => key switch
         {
-            string device = key switch
+            "GPU.Temp" => Config.PreferredGpu,
+            "DISK.Temp" => Config.PreferredDisk,
+            _ => ""
+        };
+
+        internal void RefreshPendingTemperatures(Func<string, string, List<(string Value, string Label)>?> read)
+        {
+            // All temperature sources share one hardware lock. Don't retry it after a timeout in this pass.
+            bool busy = false;
+            foreach (var (key, box) in _temperatureBoxes)
             {
-                "GPU.Temp" => Config.PreferredGpu,
-                "DISK.Temp" => Config.PreferredDisk,
-                _ => ""
-            };
-            var options = HardwareMonitor.Instance?.ListTemperatureSources(key, device);
-            if (options == null && keepOnTimeout) return;
-            FillTemperatureSource(key, options ?? []);
+                if (!_temperaturePending.Contains(key) || box.Inner.DroppedDown) continue;
+                var options = busy ? null : read(key, TemperatureDevice(key));
+                busy = options == null;
+                FillTemperatureSource(key, options);
+            }
         }
 
-        internal void FillTemperatureSource(string key, List<(string Value, string Label)> options)
+        private void RefreshTemperatureSource(string key, bool deviceChanged = false)
         {
+            var options = HardwareMonitor.Instance?.ListTemperatureSources(key, TemperatureDevice(key));
+            if (options == null && !deviceChanged)
+            {
+                // The user is opening the list. Keep its existing choices until it closes.
+                _temperaturePending.Add(key);
+                return;
+            }
+            FillTemperatureSource(key, options, deviceChanged);
+        }
+
+        internal void FillTemperatureSource(string key, List<(string Value, string Label)>? options, bool deviceChanged = false)
+        {
+            var box = _temperatureBoxes[key];
             string current = key switch
             {
                 "GPU.Temp" => Config.PreferredGpuTemp,
@@ -305,7 +319,23 @@ namespace FanTemp.src.UI.SettingsPage
                 "MOBO.Temp" => Config.PreferredMoboTemp,
                 _ => Config.PreferredCpuTemp
             };
-            FillOptions(_temperatureBoxes[key], options, current);
+            if (options == null)
+            {
+                // Only a completed scan can mark a saved sensor as missing.
+                _temperaturePending.Add(key);
+                box.Enabled = false;
+                if (deviceChanged || box.SelectedValue != current)
+                {
+                    box.Items.Clear();
+                    box.AddItem(LanguageManager.T("Fan.Waiting"), current);
+                    box.SelectedIndex = 0;
+                }
+                return;
+            }
+
+            _temperaturePending.Remove(key);
+            FillOptions(box, options, current);
+            box.Enabled = !_loadingSources;
         }
 
         private void CreateSourceCard()
@@ -332,7 +362,7 @@ namespace FanTemp.src.UI.SettingsPage
                 idx => { if (Config != null) Config.MemoryDisplayMode = idx; }
             );
 
-            // Keep the optional CPU selectors on their own line, even if only one is available.
+            // Reserve the clock and voltage row even when no voltage source is available.
             AddSensor(group, "CPU.Clock", v => Config.PreferredCpuClock = v);
             AddSensor(group, "CPU.Voltage", v => Config.PreferredCpuVoltage = v);
             group.AddFullItem(new Panel { Height = 0, TabStop = false });
@@ -346,7 +376,7 @@ namespace FanTemp.src.UI.SettingsPage
                 if (Config.PreferredGpu == v) return;
                 Config.PreferredGpu = v;
                 Config.PreferredGpuTemp = "";
-                RefreshTemperatureSource("GPU.Temp");
+                RefreshTemperatureSource("GPU.Temp", deviceChanged: true);
             });
             AddSensor(group, "GPU.Temp", v => Config.PreferredGpuTemp = v);
 
@@ -355,7 +385,7 @@ namespace FanTemp.src.UI.SettingsPage
                 if (Config.PreferredDisk == v) return;
                 Config.PreferredDisk = v;
                 Config.PreferredDiskTemp = "";
-                RefreshTemperatureSource("DISK.Temp");
+                RefreshTemperatureSource("DISK.Temp", deviceChanged: true);
             });
             AddSensor(group, "DISK.Temp", v => Config.PreferredDiskTemp = v);
 
@@ -367,30 +397,40 @@ namespace FanTemp.src.UI.SettingsPage
             AddGroupToPage(group);
         }
 
+        private void RefreshCalibration()
+        {
+            _shownLimits = Config.DetectedLimits;
+            foreach (var editor in _calibration) editor.RefreshValue();
+        }
+
+        internal bool CommitCalibration()
+        {
+            foreach (var editor in _calibration)
+                if (!editor.Commit()) return false;
+            return true;
+        }
+
+        internal void FocusInvalidCalibration() => _calibration.FirstOrDefault(c => c.Invalid)?.FocusError();
+
         private void CreateCalibrationCard()
         {
             var group = new LiteSettingsGroup(LanguageManager.T("Menu.Calibration"));
-            string suffix = " (" + LanguageManager.T("Menu.MaxLimits") + ")";
-
-            void AddCalib(string key, string unit, Func<float> get, Action<float> set)
-            {
-                var input = group.AddDouble(this, "RAW_TITLE_HACK", unit, 
-                    () => (int)(get?.Invoke() ?? 0),        
-                    v => set?.Invoke((float)(int)v)
-                );
-                if(input.Parent.Controls[0] is Label lbl) lbl.Text = LanguageManager.T(key) + suffix; 
-            }
-            
             group.AddHint(LanguageManager.T("Menu.CalibrationTip"));
-            AddCalib("Items.CPU.Power", "W",   () => Config?.RecordedMaxCpuPower ?? 100, v => { if(Config!=null) Config.RecordedMaxCpuPower = v; });
-            AddCalib("Items.CPU.Clock", "MHz", () => Config?.RecordedMaxCpuClock ?? 5000, v => { if(Config!=null) Config.RecordedMaxCpuClock = v; });
-            AddCalib("Items.GPU.Power", "W",   () => Config?.RecordedMaxGpuPower ?? 300, v => { if(Config!=null) Config.RecordedMaxGpuPower = v; });
-            AddCalib("Items.GPU.Clock", "MHz", () => Config?.RecordedMaxGpuClock ?? 2000, v => { if(Config!=null) Config.RecordedMaxGpuClock = v; });
-            AddCalib("Items.CPU.Fan",   "RPM", () => Config?.RecordedMaxCpuFan ?? 2000, v => { if(Config!=null) Config.RecordedMaxCpuFan = v; });
-            AddCalib("Items.CPU.Pump",  "RPM", () => Config?.RecordedMaxCpuPump ?? 2000, v => { if(Config!=null) Config.RecordedMaxCpuPump = v; });
-            AddCalib("Items.GPU.Fan",   "RPM", () => Config?.RecordedMaxGpuFan ?? 2000, v => { if(Config!=null) Config.RecordedMaxGpuFan = v; });
-            AddCalib("Items.CASE.Fan",  "RPM", () => Config?.RecordedMaxChassisFan ?? 2000, v => { if(Config!=null) Config.RecordedMaxChassisFan = v; });
-
+            foreach (var item in HardwareCalibration.Items)
+            {
+                var editor = new CalibrationEditor(item, () => Config);
+                _calibration.Add(editor);
+                var row = new LiteSettingsItem(LanguageManager.T("Items." + item.Key), editor);
+                row.Label.AutoSize = false;
+                row.Label.AutoEllipsis = true;
+                row.Layout += (_, _) => row.Label.Width = Math.Max(0, editor.Left - UIUtils.S(3));
+                group.AddItem(row);
+            }
+            RegisterRefresh(RefreshCalibration);
+            _cbGpu.Inner.SelectionChangeCommitted += (_, _) => RefreshCalibration();
+            _cbClock.Inner.SelectionChangeCommitted += (_, _) => RefreshCalibration();
+            foreach (var box in _fanBoxes.Values)
+                box.Inner.SelectionChangeCommitted += (_, _) => RefreshCalibration();
             AddGroupToPage(group);
         }
 

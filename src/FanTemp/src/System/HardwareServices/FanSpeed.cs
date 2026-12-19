@@ -13,6 +13,7 @@ internal sealed record FanSpeed(string Name, int? Rpm, string? ControlId, bool O
 // One display sample. All reads happen under the existing hardware lock.
 internal sealed class FanReadings
 {
+    internal Core.CalibrationReadings? Limits { get; set; }
     internal List<FanSpeed> Channels { get; } = [];
     internal sealed record Source(string Name, string Value, int? Rpm, string? Role);
     internal List<Source> Sources { get; } = [];

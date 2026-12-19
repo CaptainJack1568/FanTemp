@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Diagnostics;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.Hardware.Cpu;
 using Microsoft.Win32;
 using FanTemp.FanControl;
 
@@ -13,7 +14,22 @@ public sealed record FanDevice(string Id, string Name, int Minimum, int Maximum,
     internal string? BoardModel { get; init; }
 }
 public sealed record FanTemperature(string Id, string Name, double? Value);
-public sealed record FanSnapshot(IReadOnlyList<FanDevice> Devices, IReadOnlyList<FanTemperature> Temperatures, string? Error);
+public sealed record FanSnapshot(IReadOnlyList<FanDevice> Devices, IReadOnlyList<FanTemperature> Temperatures, string? Error)
+{
+    internal FanFault? Fault { get; init; }
+    internal FanFault? Waiting { get; init; }
+}
+
+// Capture the approved labels before releasing the plan. A later preview may
+// already show a recovered reading or a different device at the same address.
+internal sealed record FanFault(string Code, string? ChannelId = null, string? ChannelName = null,
+    string? SensorId = null, string? SensorName = null, double? Value = null, DateTime? SampleUtc = null)
+{
+    internal DateTimeOffset Time { get; } = DateTimeOffset.Now;
+    public long? LockWaitMs { get; init; }
+    public long? HardwareUpdateMs { get; init; }
+    public long? SampleAgeMs { get; init; }
+}
 
 // LHM 0.9.6 raises its software-mode event *before* assigning the requested
 // value. Its default initialization of 0 would briefly send a stop command.
@@ -37,7 +53,7 @@ public sealed class FanRuntime : IDisposable
     private readonly FanEngine _engine = new();
     private readonly FanOutputs _outputs = new();
     private readonly Dictionary<IHardware, long> _lastUpdate = new();
-    private readonly Dictionary<ISensor, (long Tick, DateTime Utc)> _watch = new();
+    private readonly Dictionary<ISensor, SampleWatch> _watch = new();
     private readonly Dictionary<string, FanDevice> _approved = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _sources = new(StringComparer.Ordinal);
     private volatile FanSnapshot _snapshot = new([], [], null);
@@ -48,7 +64,11 @@ public sealed class FanRuntime : IDisposable
     private long _testExpiry;
     private long _nextConflictCheck;
     private Semaphore? _writer;
-    private string? _fault;
+    private FanFault? _fault;
+    private FanFault? _waiting;
+    private long _lockWaitMs;
+    internal Func<long> Milliseconds { get; init; } = static () => Environment.TickCount64;
+    private bool RestoreFailed => _fault?.Code == "Fan.RestoreFailed";
     private bool _open, _suspended, _disposed;
 
     public FanSnapshot Snapshot => _snapshot;
@@ -88,7 +108,7 @@ public sealed class FanRuntime : IDisposable
         {
             if (_disposed) return;
             StopLocked();
-            if (_fault == "Fan.RestoreFailed" || !settings.Enabled) return;
+            if (RestoreFailed || !settings.Enabled) return;
             if (!settings.IsValid()) { Fail("Fan.Invalid"); return; }
             _settings = settings.DeepClone();
             approved ??= _snapshot;
@@ -109,7 +129,7 @@ public sealed class FanRuntime : IDisposable
     {
         lock (_sync)
         {
-            if (_disposed || _suspended || !_open || _fault == "Fan.RestoreFailed") return;
+            if (_disposed || _suspended || !_open || RestoreFailed || _waiting != null) return;
             var device = _snapshot.Devices.FirstOrDefault(d => d.Id == id);
             if (device is null || percent < device.Minimum || percent > device.Maximum)
             {
@@ -117,18 +137,18 @@ public sealed class FanRuntime : IDisposable
                 return;
             }
             if (_test is not null) EndTestLocked();
-            if (_fault == "Fan.RestoreFailed") return;
+            if (RestoreFailed) return;
             if (_settings.Enabled && _approved.TryGetValue(id, out var previous) &&
                 (previous.Name != device.Name || previous.Minimum != device.Minimum || previous.Maximum != device.Maximum))
             {
-                Fail("Fan.SourceMissing");
+                Fail("Fan.ChannelChanged", id);
                 return;
             }
             _fault = null;
             _approved[id] = device;
             _test = new FanChannel { Id = id, Mode = FanMode.Fixed, FixedPercent = percent };
             _running = true;
-            _testExpiry = Environment.TickCount64 + 5000;
+            _testExpiry = Milliseconds() + 5000;
             _nextConflictCheck = 0;
             Wake();
         }
@@ -158,10 +178,14 @@ public sealed class FanRuntime : IDisposable
     // cycles can consume a single recent hardware update, never display values.
     internal void UpdateHardware(IHardware hardware)
     {
-        long start = Environment.TickCount64;
+        long start = Milliseconds();
         if (_lastUpdate.TryGetValue(hardware, out var previous) && start - previous < 50) return;
         hardware.Update();
         _lastUpdate[hardware] = start;
+        // Observe actual updates on both polling paths. A cache hit above cannot renew a sample.
+        foreach (var (sensor, watch) in _watch)
+            if (ReferenceEquals(sensor.Hardware, hardware))
+                watch.Observe(start, sensor.Values.LastOrDefault().Time, SensorTemperature.Read(sensor));
     }
 
     internal bool Tracks(ISensor sensor) => _watch.ContainsKey(sensor);
@@ -187,17 +211,21 @@ public sealed class FanRuntime : IDisposable
         _running = _settings.Enabled;
         Release();
         _lastUpdate.Clear();
-        _snapshot = new([], [], _fault);
+        _snapshot = CurrentSnapshot([], []);
     }
+
+    private FanSnapshot CurrentSnapshot(IReadOnlyList<FanDevice> devices, IReadOnlyList<FanTemperature> temperatures)
+        => new(devices, temperatures, _fault?.Code) { Fault = _fault, Waiting = _waiting };
 
     private void Release()
     {
+        _waiting = null;
         _timer.Change(Timeout.Infinite, Timeout.Infinite);
         _engine.Reset();
-        if (!_outputs.ReleaseAll()) _fault = "Fan.RestoreFailed";
+        if (!_outputs.ReleaseAll() && !RestoreFailed) _fault = new("Fan.RestoreFailed");
         foreach (var sensor in _watch.Keys) sensor.ValuesTimeWindow = TimeSpan.Zero;
         _watch.Clear();
-        if (_fault == "Fan.RestoreFailed") _running = _settings.Enabled = false;
+        if (RestoreFailed) _running = _settings.Enabled = false;
         else
         {
             _writer?.Dispose();
@@ -205,24 +233,26 @@ public sealed class FanRuntime : IDisposable
         }
     }
 
-    private void StopLocked()
+    private void StopLocked(FanFault? failure = null)
     {
         _running = false;
         _settings.Enabled = false;
         _test = null;
         _approved.Clear();
         _sources.Clear();
-        if (_fault != "Fan.RestoreFailed") _fault = null;
+        if (!RestoreFailed) _fault = failure;
         Release();
-        var inactive = _snapshot.Devices.Select(d => d with { Percent = null, SourceId = null }).ToList();
-        _snapshot = new(inactive.AsReadOnly(), _snapshot.Temperatures, _fault);
+        _snapshot = CurrentSnapshot(InactiveDevices(), _snapshot.Temperatures);
     }
 
-    private void Fail(string error)
+    private IReadOnlyList<FanDevice> InactiveDevices() =>
+        _snapshot.Devices.Select(d => d with { Percent = null, SourceId = null }).ToList().AsReadOnly();
+
+    private void Fail(string error, string? channelId = null, string? sensorId = null,
+        double? value = null, DateTime? sampleUtc = null)
     {
-        StopLocked();
-        _fault ??= error;
-        _snapshot = _snapshot with { Error = _fault };
+        StopLocked(new FanFault(error, channelId, channelId == null ? null : _approved.GetValueOrDefault(channelId)?.Name,
+            sensorId, sensorId == null ? null : _sources.GetValueOrDefault(sensorId), value, sampleUtc));
     }
 
     private bool CanWrite(long now)
@@ -248,12 +278,14 @@ public sealed class FanRuntime : IDisposable
 
     private void Tick(object? state)
     {
+        long requested = Milliseconds();
         lock (_sync)
         {
             if (_disposed || _suspended || !_open) return;
             try
             {
-                long now = Environment.TickCount64;
+                long now = Milliseconds();
+                _lockWaitMs = now - requested;
                 if (_test is not null && now >= _testExpiry) EndTestLocked();
                 var channels = new List<FanChannel>();
                 if (_settings.Enabled)
@@ -268,7 +300,7 @@ public sealed class FanRuntime : IDisposable
                 if (priming) due = Math.Min(due, now + 350);
                 if (_test is not null) due = Math.Min(due, _testExpiry);
                 if (_outputs.NextDeadline is long pending) due = Math.Min(due, pending);
-                _timer.Change(Math.Max(10, due - Environment.TickCount64), Timeout.Infinite);
+                _timer.Change(Math.Max(10, due - Milliseconds()), Timeout.Infinite);
             }
             catch (Exception ex)
             {
@@ -304,16 +336,34 @@ public sealed class FanRuntime : IDisposable
         foreach (var child in hw.SubHardware) Discover(child, sensors, duplicates);
     }
 
-    internal static SensorStatus SampleStatus(DateTime sample, DateTime started, DateTime now, long elapsedMs, int intervalMs)
-    {
-        // LHM stores a timestamp every four valid samples, even when readings
-        // stay constant. A driver can leave Value frozen without throwing.
-        int ttl = Math.Max(8000, 6 * intervalMs);
-        if (sample < started) return elapsedMs < ttl ? SensorStatus.Priming : SensorStatus.Stale;
-        return Math.Abs((now - sample).TotalMilliseconds) > ttl ? SensorStatus.Stale : SensorStatus.Fresh;
-    }
-
+    internal static int SampleTimeout(int intervalMs) => Math.Max(8000, 6 * intervalMs);
     internal enum SensorStatus { Priming, Fresh, Stale }
+
+    // LHM assigns Intel package temperature or null on every update. Other sources
+    // may keep a cached Value. For those, use a new history entry as evidence only,
+    // never subtract a wall-clock timestamp from the current time.
+    internal sealed class SampleWatch(long started, DateTime initialStamp, bool direct)
+    {
+        internal long LastTick { get; private set; } = started;
+        internal DateTime Stamp { get; private set; } = initialStamp;
+        private bool _seen;
+
+        internal void Observe(long tick, DateTime stamp, float? value)
+        {
+            if (value is not > 0 || (!direct && (stamp == default || stamp == Stamp))) return;
+            Stamp = stamp;
+            LastTick = tick;
+            _seen = true;
+        }
+
+        internal SensorStatus Status(long now, int intervalMs)
+        {
+            long age = now - LastTick;
+            int ttl = SampleTimeout(intervalMs);
+            if (!_seen) return age < ttl ? SensorStatus.Priming : SensorStatus.Stale;
+            return age > ttl ? SensorStatus.Stale : SensorStatus.Fresh;
+        }
+    }
 
     private bool ReadAndControl(List<FanChannel> channels)
     {
@@ -326,21 +376,18 @@ public sealed class FanRuntime : IDisposable
         var needUpdate = new HashSet<IHardware>();
         foreach (var channel in channels)
         {
-            if (!sensors.TryGetValue(channel.Id, out var target) || target.SensorType != SensorType.Control ||
-                !_approved.TryGetValue(channel.Id, out var approved) || approved.Name != Label(target) ||
-                FanOutputs.Limits(target.Control) != (approved.Minimum, approved.Maximum))
+            if (!sensors.TryGetValue(channel.Id, out var target) || target.SensorType != SensorType.Control)
             {
-                Fail("Fan.SourceMissing");
+                Fail("Fan.ChannelChanged", channel.Id);
                 return false;
             }
             needUpdate.Add(target.Hardware);
             if (channel.Mode != FanMode.Curve) continue;
             foreach (var rule in channel.Rules)
             {
-                if (!sensors.TryGetValue(rule.SensorId, out var sensor) || sensor.SensorType != SensorType.Temperature ||
-                    !_sources.TryGetValue(rule.SensorId, out var name) || name != Label(sensor))
+                if (!sensors.TryGetValue(rule.SensorId, out var sensor) || sensor.SensorType != SensorType.Temperature)
                 {
-                    Fail("Fan.SourceMissing");
+                    Fail("Fan.SourceMissing", channel.Id, rule.SensorId);
                     return false;
                 }
                 required.Add(sensor);
@@ -362,40 +409,99 @@ public sealed class FanRuntime : IDisposable
             _watch.Remove(retired);
         }
         foreach (var sensor in required)
-            if (_watch.TryAdd(sensor, (Environment.TickCount64, DateTime.UtcNow)))
-                sensor.ValuesTimeWindow = TimeSpan.FromMinutes(1);
+        {
+            if (_watch.ContainsKey(sensor)) continue;
+            bool direct = sensor.Name == "CPU Package" &&
+                sensor.Hardware is GenericCpu { CpuId: [[{ Vendor: Vendor.Intel }, ..], ..] };
+            _watch.Add(sensor, new SampleWatch(Milliseconds(), sensor.Values.LastOrDefault().Time, direct));
+            sensor.ValuesTimeWindow = TimeSpan.FromMinutes(1);
+        }
+        long updateStart = Milliseconds();
         foreach (var hardware in needUpdate) UpdateHardware(hardware);
+        long now = Milliseconds();
+
+        // Update can remove a sensor. Check the entire plan before writing the first channel.
+        foreach (var channel in channels)
+        {
+            var target = sensors[channel.Id];
+            if (!target.Hardware.Sensors.Contains(target) || target.Control is not { } control ||
+                !_approved.TryGetValue(channel.Id, out var approved) || approved.Name != Label(target) ||
+                FanOutputs.Limits(control) != (approved.Minimum, approved.Maximum))
+            {
+                Fail("Fan.ChannelChanged", channel.Id);
+                return false;
+            }
+        }
 
         var temperatures = new List<FanTemperature>();
         var readings = new Dictionary<string, double>(StringComparer.Ordinal);
         var priming = new HashSet<string>(StringComparer.Ordinal);
+        string? stale = null;
+        string ChannelFor(string sourceId) =>
+            channels.First(c => c.Mode == FanMode.Curve && c.Rules.Any(r => r.SensorId == sourceId)).Id;
         foreach (var (id, sensor) in sensors)
         {
             if (sensor.SensorType != SensorType.Temperature) continue;
             double? value = SensorTemperature.Read(sensor);
             if (required.Contains(sensor))
             {
-                var sample = sensor.Values.LastOrDefault();
-                var since = _watch[sensor];
-                var status = SampleStatus(sample.Time, since.Utc, DateTime.UtcNow,
-                    Environment.TickCount64 - since.Tick, _settings.IntervalMs);
+                if (!sensor.Hardware.Sensors.Contains(sensor) ||
+                    !_sources.TryGetValue(id, out var name) || name != Label(sensor))
+                {
+                    Fail("Fan.SourceMissing", ChannelFor(id), id);
+                    return false;
+                }
+                var watch = _watch[sensor];
+                var status = watch.Status(now, _settings.IntervalMs);
                 if (status == SensorStatus.Priming)
                 {
-                    // Wait for the first timestamp that actually belongs to
-                    // this control session. Never prime from a cached number.
                     priming.Add(id);
                     value = null;
                 }
-                else if (status == SensorStatus.Stale || value is null or <= 0)
+                else if (value is null or <= 0)
                 {
-                    Fail("Fan.SourceMissing");
+                    Fail("Fan.ReadingInvalid", ChannelFor(id), id, value, watch.Stamp == default ? null : watch.Stamp);
                     return false;
+                }
+                else if (status == SensorStatus.Stale)
+                {
+                    stale ??= id;
+                    value = null;
                 }
                 else readings.Add(id, value.Value);
             }
             temperatures.Add(new FanTemperature(id, Label(sensor), value));
         }
 
+        // A timeout relinquishes the whole plan without revoking the user's approval.
+        // Keep sampling at the normal cadence. Never replay a pending output or a test.
+        if (stale != null || (_waiting != null && priming.Count != 0))
+        {
+            var inactive = _snapshot.Devices;
+            if (_waiting == null && stale != null)
+            {
+                var watch = _watch[sensors[stale]];
+                string target = ChannelFor(stale);
+                _waiting = new FanFault("Fan.SampleStale", target, _approved[target].Name, stale,
+                    _sources[stale], SensorTemperature.Read(sensors[stale]), watch.Stamp == default ? null : watch.Stamp)
+                {
+                    LockWaitMs = _lockWaitMs, HardwareUpdateMs = now - updateStart, SampleAgeMs = now - watch.LastTick
+                };
+                _test = null;
+                _engine.Reset();
+                if (!_outputs.ReleaseAll()) { Fail("Fan.RestoreFailed"); return false; }
+                inactive = InactiveDevices();
+            }
+            _snapshot = CurrentSnapshot(inactive, temperatures.AsReadOnly());
+            return false;
+        }
+
+        if (_waiting != null)
+        {
+            _nextConflictCheck = 0;
+            if (_writer != null && !CanWrite(now)) { Fail("Fan.Busy"); return false; }
+            _waiting = null;
+        }
         var results = new Dictionary<string, FanOutputs.Applied?>(StringComparer.Ordinal);
         foreach (var channel in channels)
         {
@@ -405,9 +511,10 @@ public sealed class FanRuntime : IDisposable
                 continue;
             }
             var decision = _engine.Evaluate(channel, readings);
-            if (decision.MissingInput) { Fail("Fan.SourceMissing"); return false; }
-            if (channel == _test && Environment.TickCount64 >= _testExpiry) continue;
-            results.Add(channel.Id, _outputs.Apply(channel.Id, sensors[channel.Id].Control, decision, Environment.TickCount64));
+            if (decision.MissingInput) { Fail("Fan.SourceMissing", channel.Id, decision.SensorId); return false; }
+            long writeAt = Milliseconds();
+            if (channel == _test && writeAt >= _testExpiry) continue;
+            results.Add(channel.Id, _outputs.Apply(channel.Id, sensors[channel.Id].Control, decision, writeAt));
         }
 
         var devices = new List<FanDevice>();
@@ -425,7 +532,7 @@ public sealed class FanRuntime : IDisposable
                     : null
             });
         }
-        _snapshot = new(devices.AsReadOnly(), temperatures.AsReadOnly(), _fault);
+        _snapshot = CurrentSnapshot(devices.AsReadOnly(), temperatures.AsReadOnly());
         return priming.Count != 0;
     }
 

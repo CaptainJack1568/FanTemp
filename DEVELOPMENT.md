@@ -1,6 +1,6 @@
 # FanTemp 开发与维护指南
 
-适用版本 **V1.0.0** · Windows x64 · C# / .NET 10 / WinForms
+适用版本 **V1.1.0** · Windows x64 · C# / .NET 10 / WinForms
 
 FanTemp 在桌面面板和任务栏展示硬件状态，在设置页管理风扇。新开发者可以先运行模拟测试，再沿一条设置从编辑、保存到应用的路径阅读代码。
 
@@ -58,7 +58,8 @@ dotnet run --project tests/FanTemp.UI.Tests -c Release --no-build
 - [GpuTelemetry.cs](src/FanTemp/src/System/HardwareServices/GpuTelemetry.cs) 按传感器类型区分功率、电压和百分比。独显功耗依次选板卡、封装、实时 PPT 和核心。AMD 沿用现有型号分类，无法判断为独显及 RX Vega 时仅接受图形核心功耗。参照 Argus 0.9.1 的处理，DEV_13C0、DEV_164E 的图形功耗范围未确认，留空。NVIDIA 缺少直接功耗时，[NvidiaPowerSamples.cs](src/FanTemp/src/System/HardwareServices/NvidiaPowerSamples.cs) 调用系统驱动的 [nvmlDeviceGetSamples](https://docs.nvidia.com/deploy/nvml-api/620/api/group__nvmlDeviceQueries.html)，优先按 Windows 提供的 PCI 总线地址定位显卡。没有可用地址时才按唯一同名适配器匹配。取最近一秒有效总功耗的均值并将毫瓦转为瓦。无法匹配或没有有效样本时不估算。GPU 电压默认隐藏，使用现有监控项配置机制。
 - [PerformanceCounterManager.cs](src/FanTemp/src/System/HardwareServices/PerformanceCounterManager.cs) 优先使用 [WindowsCpuCounters.cs](src/FanTemp/src/System/HardwareServices/WindowsCpuCounters.cs)。CPUID 报告可靠的固定时钟基准时，用所有处理器组的空闲周期差计算忙碌比例，与 Windows 忙碌时间交叉检查。CPU 功耗复用硬件库的能量差分，封装优先，缺失时使用核心总功耗。
 - `PreferredCpuClock` 默认为空，表示整颗 CPU 的速度。启用系统计数器时，取 Processor Information 的 `_Total`，用原始计数 33 的增量除以 34 的增量得到 MHz。PCW 属于非公开布局，只接受已校验的记录。不支持时依次尝试命名计数器与硬件库。关闭系统计数器后自动模式只用硬件库，逐核均值要求覆盖所有物理核心。当前硬件库缺少逐核同步的有效频率和 C0 活跃比例，未使用 Argus 的混合架构活动加权。
-- [CpuClockTopology.cs](src/FanTemp/src/System/HardwareServices/CpuClockTopology.cs) 按 Windows 报告的能效等级识别异构分组，结合 Intel 的 L3 覆盖范围区分低功耗能效核。按 NUMA 节点和节点内序号匹配计数器。单一架构只查询总项。混合架构每轮一次查询同时取得总项和各逻辑处理器读数。只有性能核和至少一种能效核均可读时才显示选择项。手选 `P`、`E`、`LP` 直接使用该组 Windows 有效逻辑处理器频率的算术平均值，排除节点小计。已支持的组当轮缺样时返回空，机器不支持该组时按自动模式处理，保留配置。
+- [CpuClockTopology.cs](src/FanTemp/src/System/HardwareServices/CpuClockTopology.cs) 按 Windows 报告的能效等级识别异构分组，结合 Intel 的 L3 覆盖范围区分低功耗能效核。按 NUMA 节点和节点内序号匹配计数器。单一架构只查询总项。混合架构每轮一次查询同时取得总项和各逻辑处理器读数。频率框固定在左列，只有性能核和至少一种能效核均可读时才开放选择。手选 `P`、`E`、`LP` 直接使用该组 Windows 有效逻辑处理器频率的算术平均值，排除节点小计。已支持的组当轮缺样时返回空，机器不支持该组时按自动模式处理，保留配置。
+- [SystemHardwarPage.cs](src/FanTemp/src/UI/Settings/SystemHardwarPage.cs) 区分温度来源列表暂不可读和扫描成功但结果为空。前者随页面刷新重试，跳过展开中的下拉框。后者才可将未找到的偏好显示为「未匹配」。更换显卡或磁盘后等待新设备的列表，不能沿用旧设备的选项。
 - 物理内存用 [GlobalMemoryStatusEx](https://learn.microsoft.com/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex) 同次读取总量与可用量，缺失时再用硬件库。显示硬件详情时另刷新原始内存传感器。电池充放电方向由当次传感器名称决定。
 - [NetworkRates.cs](src/FanTemp/src/System/HardwareServices/NetworkRates.cs) 通过 [GetIfTable2](https://learn.microsoft.com/windows/win32/api/netioapi/nf-netioapi-getiftable2) 一次读取 Windows x64 接口表。按 LUID 和 GUID 核对前后设备，对 OutOctets、InOctets 分别取非负字节差，合计后除以单调时钟实测秒数。自动仅合计系统标为在线硬件的非回环、非过滤接口，手选按 GUID 限定单卡。与 Argus 0.9.1 的概览相比，自动模式排除虚拟网卡，避免 VPN 内外两层叠加。接口表读取失败不推进计时，新接口和超过 35 秒的间隔只建立基线。
 - [NetworkManager.cs](src/FanTemp/src/System/HardwareServices/NetworkManager.cs) 将显示 IP 的缓存与网速采样分开。累计值使用字节增量，不乘回舍入后的速率。切换统计范围会重建基线，不改写既有历史。可按设置从累计量中一次性扣除系统 SMB 估算值。手选单卡时，不能保证全机 SMB 流量都经过该卡。
@@ -74,7 +75,8 @@ dotnet run --project tests/FanTemp.UI.Tests -c Release --no-build
 - [HorizontalLayout.cs](src/FanTemp/src/UI/HorizontalLayout.cs) 按任务栏实际字体测量格式化后的文本。双行列宽由最宽标题、设定间距和最宽数值（含单位）相加得到。隐藏标题的行不加标题间距。只有任务栏网络上传、下载和磁盘读写按三位数字加单位（默认样本为 `999MB`）预留宽度，超过后保留各自实测最大宽度，重新创建布局时重算。独立横条仍按样本预留宽度。主面板标题由 [UIRenderer.cs](src/FanTemp/src/UI/UIRenderer.cs) 绘制应用图标及纯文本名称，托盘动画单独维护。
 - [UIController.cs](src/FanTemp/src/UI/UIController.cs) 使用单调时钟按原计划时间推进，默认每 1000 ms 启动一次采样，严重延误时重设下一次时间。一次只有一个采集任务。切换焦点、拖动、隐藏主面板或只显示任务栏都不会改变用户选择的周期。仅为可见界面绘制，风扇调速和磁盘测温仍保留各自周期。
 - 首屏先建立 CPU 原生计数基线，按需启动 FPS。硬件库先打开 CPU、显卡、内存和网络，预热网卡及显卡计数，在同一棵硬件树上继续发现主板、控制器、存储和电池。仅在扫描期间及首次完整采样后的下一次刷新将间隔上限设为 250 ms。硬件就绪会通知已有的界面定时器。预览只发布数值副本，完整映射后才开放风扇控制，正式采样后才记录历史和检查温度告警。回归检查见 [StartupChecks.cs](tests/FanTemp.UI.Tests/StartupChecks.cs) 和 [CpuReadingChecks.cs](tests/FanTemp.UI.Tests/CpuReadingChecks.cs)。
-- [HardwareMonitor.cs](src/FanTemp/src/System/HardwareMonitor.cs) 在既有硬件锁内将启用的 CPU 负载、频率、功耗、温度和 GPU、内存、主板温度等读数一并取出。界面与历史记录复用本轮独立副本，缺失值在本轮保持为空。CPU/GPU 功耗和频率的最大值在回到界面线程后更新。硬件设备依次取样，两个独立程序的采集时刻和平均区间可能不同。
+- [HardwareMonitor.cs](src/FanTemp/src/System/HardwareMonitor.cs) 在既有硬件锁内将启用的 CPU 负载、频率、功耗、温度和 GPU、内存、主板温度等读数一并取出。界面与历史记录复用本轮独立副本，缺失值在本轮保持为空。硬件设备依次取样，两个独立程序的采集时刻和平均区间可能不同。
+- [CalibrationSampler.cs](src/FanTemp/src/System/HardwareServices/CalibrationSampler.cs) 低频读取硬件和驱动报告的上限。[HardwareCalibration.cs](src/FanTemp/src/Core/HardwareCalibration.cs) 按手动、自动、默认的顺序确定功耗、频率和转速的进度条上限。只有手动值写入配置，实时峰值不修改量程。
 
 ### “已开机”如何计时
 
@@ -112,7 +114,7 @@ FanTemp/
 | `data/settings.json` | 语言、主题选择、窗口和任务栏设置、监控项、插件实例、四套风扇方案和本机确认信息 | 在设置窗口完成“应用”或“确定”后保存，部分菜单操作也会保存。主窗体正常关闭时再次保存 |
 | `data/HardwareHistory.json` | 支持且已启用的硬件指标历史 | [HardwareHistoryLogger.cs](src/FanTemp/src/Core/HardwareHistoryLogger.cs) 限制采样间隔为至少 10 秒，按分钟聚合，保留 7 天。有采样时按约 5 分钟的间隔安排保存，正常关闭时写入当前数据 |
 | `data/TrafficHistory.json` | 按日记录的上传、下载统计 | [TrafficLogger.cs](src/FanTemp/src/Core/TrafficLogger.cs) 负责读写，[SystemOptimizer.cs](src/FanTemp/src/System/HardwareServices/SystemOptimizer.cs) 在定期维护时触发保存，正常关闭时也会保存 |
-| `data/FanTemp_Error.log` | 异常时间、来源、消息和堆栈 | [Program.cs](src/FanTemp/src/System/Program.cs) 中的异常记录逻辑按需追加，正常启动不要求存在 |
+| `data/FanTemp_Error.log` | 程序异常记录和风扇故障记录 | [Program.cs](src/FanTemp/src/System/Program.cs) 记录异常堆栈。[FanActions.cs](src/FanTemp/src/Core/Actions/FanActions.cs) 对观察到的每次风扇故障追加一行，包含故障时间、原因以及可用的通道、温度源、读数和采样时间 |
 
 ### 读取、保存和恢复
 
@@ -184,7 +186,9 @@ FanTemp/
 
 `FanRuntime.ReadAndControl` 检查当前设备、范围、温源身份与数据新鲜度。`FanRuntimeOutputs.cs` 中的 `FanOutputs` 跟踪实际控制对象和已接管状态，执行限幅、延迟、写入及交还。界面绘制、列表刷新和曲线预览不应直接调用硬件写入接口。
 
-控制通道被占用、关键温源丢失或过期、写入失败时，运行时停止并尝试交还已接管通道。恢复失败需要单独处理。进程被强制终止、系统崩溃或驱动失效时，不能保证交还成功。模拟测试无法证明具体硬件能够安全恢复。
+仅采样超时时，运行时暂停整套软件输出并尝试交还已接管通道。保留原方案、启用状态和本次控制授权，通过现有采样循环等待原温源的新样本。温度恢复有效、通道和授权仍匹配时才恢复调速。持续超时只通知一次，手动停止后不自动恢复。
+
+控制通道被占用、关键温源丢失、读数无效、接口变化或写入失败时，运行时停止并尝试交还已接管通道。交还失败需单独告警并阻止自动恢复。进程被强制终止、系统崩溃或驱动失效时，不能保证交还成功。模拟测试无法证明具体硬件能够安全恢复。
 
 ## 6. 常见维护任务与排查
 
@@ -194,7 +198,7 @@ FanTemp/
 | 重启后自动控制关闭 | 先区分主配置读取失败、风扇结构无效、硬件绑定变化、温源失效及控制冲突。保留原文件，在隔离副本排查。不要用手改启用标志绕过核对 |
 | 有 RPM 却不能编辑 | 检查 `FanRuntime.Discover` 是否取得有效控制对象，确认范围与标识是否有效。只有测速信号的设备可以出现在监控页 |
 | 有百分比却无对应转速 | 检查 `FanReadings.Collect` 的同设备唯一配对，再检查 `FanPage` 的显示条件。占空比不能换算成实测 RPM |
-| 设置保存成功但实际输出未变化 | 先看当前模式和核对页中的目标通道，再检查 `FanRuntime.Snapshot.Error`、温源的新鲜度和 `FanDecision`。最后看 `FanOutputs.Apply` 是否仍在等待延迟、目标与上次相同，或已交还硬件 |
+| 设置保存成功但实际输出未变化 | 先看当前模式和核对页中的目标通道，再检查 `FanRuntime.Snapshot.Waiting`、`FanRuntime.Snapshot.Error`、温源的新鲜度和 `FanDecision`。最后看 `FanOutputs.Apply` 是否仍在等待延迟、目标与上次相同，或已交还硬件 |
 | 新增一个设置项 | 修改持久化模型、默认值、草稿复制与合并、页面读写和实际使用点，验证取消、应用、重启。运行期统计字段要检查合并排除项 |
 | 增加或调整文案 | 同步 [九种语言资源](src/FanTemp/resources/lang)。缺少译文时会尝试英文回退，测试时还应检查键是否齐全、长文案和窗口缩放 |
 | 修改主题或插件 | 区分 [主题文件](src/FanTemp/resources/themes)、[插件模板](src/FanTemp/resources/plugins) 和用户设置中的实例参数。保留上游作者署名，避免把个人配置写回模板 |
@@ -212,8 +216,8 @@ FanTemp/
 - 脚本优先使用 `.tools/dotnet/dotnet.exe`，否则从 PATH 查找 .NET 10 SDK。使用 `-NoRestore` 前应确保主项目已完成对应 `win-x64` 目标的依赖还原，且脚本使用的包缓存可用。
 - `./build-portable.ps1 -BuildOnly` 只在 `dist/` 生成轻量便携版目录，省略 `-BuildOnly` 才会生成便携版和源码 ZIP。
 - `dist/` 存放解压版。遇到重名目录会给新目录加时间后缀。使用脚本输出的 EXE 路径，避免误开旧目录。
-- 版本号由 `src/Directory.Build.props` 维护，采用 `主版本号.次版本号.修订号`。例如 `1.0.0` 对应关于页面 `V1.0.0`、Windows 文件版本 `1.0.0.0` 和 Git 标签 `v1.0.0`。发版前同步更新两份 README 中的下载地址和说明文档中的版本号。
-- `发布/` 中只保留最新的 `FanTemp-V1.0.0-Portable-win-x64.zip` 和 `FanTemp-V1.0.0-Source.zip`。脚本校验两个包后再成套替换，替换失败会尝试恢复上一套。跨版本打包时，上一版完整发布包会归档到 `.tools/release-history-时间戳/`。打包不会上传 GitHub。
+- 版本号由 `src/Directory.Build.props` 维护，采用 `主版本号.次版本号.修订号`。例如 `1.1.0` 对应关于页面 `V1.1.0`、Windows 文件版本和应用清单版本 `1.1.0.0`，发布时使用 Git 标签 `v1.1.0`。发版前同步更新两份 README 中的下载地址和说明文档中的版本号。
+- `发布/` 中只保留最新的 `FanTemp-V1.1.0-Portable-win-x64.zip` 和 `FanTemp-V1.1.0-Source.zip`。脚本校验两个包后再成套替换，替换失败会尝试恢复上一套。跨版本打包时，上一版完整发布包会归档到 `.tools/release-history-时间戳/`。打包不会上传 GitHub。
 - 便携包的文件清单和源码包的 `$sourceEntries` 分开维护。源码 ZIP 包含本指南、中英文 README 和界面截图。增加新资源类型、项目或文档时，应检查是否需要纳入相应清单。
 
 ### 改动后的最小验证

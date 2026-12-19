@@ -267,7 +267,7 @@ namespace FanTemp.src.SystemServices
 
                     foreach (var hw in _computer.Hardware)
                     {
-                        if (hw.HardwareType == HardwareType.Cpu && (requirements.NeedCpu || showHardware))
+                        if (hw.HardwareType == HardwareType.Cpu && (requirements.NeedCpu || showHardware || includeSources))
                         {
                             Fans.UpdateHardware(hw);
                             _valueProvider.RefreshCpuTemperature(hw);
@@ -275,7 +275,7 @@ namespace FanTemp.src.SystemServices
                         }
                         
                         // [Fix #290] 显卡防闪退保护：双显卡切换时 Update 可能抛出异常
-                        if (IsGpu(hw) && (requirements.NeedGpu || readFans))
+                        if (IsGpu(hw) && (requirements.NeedGpu || readFans || includeSources))
                         { 
                             if (!readFans && !ShouldUpdateGpuHardware(hw)) continue;
 
@@ -298,7 +298,7 @@ namespace FanTemp.src.SystemServices
                             {
                                 var gpu = _sensorMap.GpuReadings;
                                 gpu.RefreshEngines(hw, monitorLoad, sleeping: false);
-                                if (requirements.ForceAll || _cfg.IsAnyEnabled("GPU.Power")) gpu.RefreshPower(hw);
+                                if (requirements.ForceAll || includeSources || _cfg.IsAnyEnabled("GPU.Power")) gpu.RefreshPower(hw);
                             }
                             if (readFans) sample.Collect(hw);
                             continue; 
@@ -323,6 +323,8 @@ namespace FanTemp.src.SystemServices
                     }
                     _valueProvider.CaptureMetrics(readings, requirements.ForceAll);
                     _valueProvider.CaptureFans(sample, includeSources);
+                    sample.Limits = _valueProvider.ReadLimits(now, requirements.NeedCpu || includeSources,
+                        requirements.NeedGpu || includeSources);
                     if (Starting) _startupReadings = null;
                 }
                 

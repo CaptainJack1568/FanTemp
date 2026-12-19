@@ -1,4 +1,4 @@
-# FanTemp V1.0.0
+# FanTemp V1.1.0
 
 简体中文在前，英文在后。 / The English guide follows the Chinese guide.
 
@@ -20,9 +20,10 @@
 
 ### 2. 选择硬件与传感器
 
-- **CPU 频率**　默认「自动（整体速度）」。能区分核心组时，可选择性能核、能效核或低功耗能效核，显示该组有效频率的平均值。没有可选分组时隐藏此项，使用整体速度。换机后原分组不可用时保留偏好。
+- **CPU 频率**　默认「自动（整体速度）」。能区分核心组时，可选择性能核、能效核或低功耗能效核，显示该组有效频率的平均值。没有可选分组时，左侧的频率框显示「自动模式」并变灰，使用整体速度。换机后原分组不可用时保留偏好。
 - **CPU 电压**　默认「自动（VID 优先）」。先取本轮有效逐核 VID 的最高值，再尝试处理器报告的 VID、VR VOUT、Vcore 和其他可识别的核心电压。VID 表示处理器请求的电压，可能与实测供电不同。手选后只读指定来源，失效时显示 `--`。没有可用来源且未保存手选值时隐藏此项。名称随来源更新，优先使用自定义名称。
 - **CPU、GPU、主板和磁盘温度**　下拉列表显示可用测点及最近读数。CPU 自动模式依次尝试封装或 Tctl/Tdie、Tdie、Tctl、最高有效核心温度。GPU 默认显示核心温度。硬件支持时可手选单个核心、热点或显存等测点。更换首选显卡或磁盘会重置对应的温度选择。手选测点失效时显示 `--`。
+- **等待测点列表**　硬件忙时，设置页会保留原选择并自动重试。首次加载或切换设备时，可能短暂显示「等待传感器数据」。列表加载成功后仍找不到保存的测点，才显示「未匹配」。
 - **温度的用途**　显示选择同步到任务栏和历史记录。高温告警仍按默认测点判断，温控曲线使用各自绑定的温度源。修改面板温度来源后，请单独核对曲线。
 - **显卡**　默认优先选择可识别的独显。要看核显，请在「首选显卡」指定型号。各项 GPU 数据来自同一张卡。使用率取该卡各引擎和驱动核心活动率中的最高有效值。独显优先显示专用显存驻留量，Intel 核显优先显示共享显存。
 - **磁盘**　自动模式分别合计所有物理盘的读取、写入速度。同一块盘的多个分区只计一次。温度来自一块盘。要查看同一块盘的速度和温度，请指定「首选磁盘」。按需测温通常间隔 30 秒，开启高温告警且默认测点达到阈值时约 5 秒后复查。检测到休眠会跳过读取，部分空闲磁盘会沿用上次读数。温控曲线使用磁盘温度时仍可能访问磁盘。
@@ -32,7 +33,8 @@
 
 - **刷新**　默认每 1000 ms 刷新一次。切换应用、只显示任务栏或隐藏面板不会自动降低设定频率。主界面与任务栏共用读数。风扇控制、磁盘测温和历史汇总各有独立周期。
 - **缺少读数**　启动时数据陆续出现。部分频率、使用率和网速需要两次采样，温度和转速要等待设备就绪。主界面显示 `--` 表示暂无有效数据。持续缺失时请检查选中的设备、传感器和驱动。风扇控制列表对缺失转速的处理见第 4 节。
-- **频率与负载**　默认启用系统计数器。CPU 使用率优先根据空闲时钟周期计算，缺少可靠计数时会尝试其他读数。整体速度优先使用 Windows 提供的实际频率。GPU 显示当前图形时钟，空闲时可能降频。CPU 和 GPU 默认以 GHz 显示两位小数，在「监控项显示」将单位改成 MHz 可显示整数。硬件参数校准中的最大值用于进度条。
+- **频率与负载**　默认启用系统计数器。CPU 使用率优先根据空闲时钟周期计算，缺少可靠计数时会尝试其他读数。整体速度优先使用 Windows 提供的实际频率。GPU 显示当前图形时钟，空闲时可能降频。CPU 和 GPU 默认以 GHz 显示两位小数，在「监控项显示」将单位改成 MHz 可显示整数。
+- **硬件参数校准**　在「硬件与系统」中查看进度条上限。「自动」表示读取到了匹配的硬件或驱动参数，「默认」表示使用软件预设值。直接修改任一数值并应用后，该项显示「手动」。清空输入框或点击 ↺ 可恢复自动识别，无法识别时使用默认值。校准只影响显示，不改变硬件功耗限制、风扇控制或告警阈值。
 - **功耗和电压**　独显功耗优先取板卡或封装读数，AMD 核显及类型不明的 AMD 显卡只取可信的图形核心功耗。能唯一匹配 NVIDIA 显卡但缺少直接读数时，尝试取驱动最近一秒有效总功耗样本的平均值。GPU 电压取决于硬件和驱动支持。电池充电为正，放电为负。
 - **单位**　温度和百分比按整数显示。内存用量以 GB 显示一位小数。网速和磁盘读写速率以 KB/s、MB/s、GB/s 显示时分别保留零位、一位、两位小数，任务栏默认省略 /s。
 - **实时帧率**　启用后请等待数秒。随包的 PresentMon 统计前台游戏或应用最近一秒的提交帧率。打开 FanTemp 设置时，原应用仍在渲染就可继续跟踪。没有可用的前台帧时使用桌面合成帧率。静止画面、样本不足或采集失败时可能显示 `--`。无需另装 RTSS。
@@ -40,7 +42,7 @@
 
 ### 4. 辨认风扇和水泵
 
-- **选择测速接口**　在「硬件与系统」选择 CPU 风扇、CPU 水泵或机箱风扇，也可在「监控项显示」点 `CPU.Fan`、`CPU.Pump` 或 `CASE.Fan` 跳转。对照接口名、转速和设备型号选择后点「应用」。自动模式无法识别机箱风扇时，面板显示 `--`。选中接口明确报告零转速时显示 0 RPM。
+- **选择测速接口**　在「硬件与系统」中，对照接口名、转速和设备型号，为 CPU 风扇、CPU 水泵或机箱风扇选择测速接口，然后点「应用」。在「监控项显示」中勾选需要显示的转速。自动模式无法识别机箱风扇时，面板显示 `--`。选中接口明确报告零转速时显示 0 RPM。
 - **查看可调接口**　右击面板或托盘图标，选择「风扇控制 → 设置」。列表按设备型号分组，只列可调接口。CPU 风扇、机箱风扇和水泵通常归在主板下。纯测速和温度传感器不会单独列出。
 - **核对转速**　主界面、任务栏、硬件详情和风扇控制共用测速数据。控制页按同一设备上唯一同名的控制与测速接口配对。实测为零或无法匹配读数都会显示 0 RPM，百分比留空。仅凭 0 RPM 无法判断是否停转。转速大于零时优先显示硬件报告的控制百分比，包括 0%。只有软件请求值时标明「已下发」，两者都没有时留空。
 - **确认接线**　即使主板只有一个接口持续报出转速，测速编号和控制编号也可能不同。对照主板标识与 BIOS 中的 CPU_FAN、CHA_FAN 或 SYS_FAN 确认。可在「编辑」中为当前模式命名，名称不改变接线或绑定。
@@ -57,7 +59,13 @@
 5. 勾选「启用自动控制」，点「应用」或「确定」，核对每个接口和控制规则。点「启用控制」或「应用更改」确认，点「返回修改」或按 Esc 继续编辑。运行中修改风扇方案也需要确认。直接从托盘选择模式会请求启用该模式，确认并保存后生效。
 6. 要停止并保持停用，选择「风扇控制 → 停止控制」，确认硬件已恢复。正常退出会尝试交还控制权。若保存的设置仍启用自动控制，下次启动会在用户、接口和来源校验通过后尝试恢复。「硬件与系统 → 托盘图标动画」默认开启。停止控制时图标暂停旋转。动画速度与 RPM 无关。
 
-**异常处理**　所需温度缺失或过期时，程序会停止整套软件控制并尝试交还硬件。当前开发版仍需实机验证，强制终止、崩溃或驱动故障后无法保证恢复。出现异常请停止控制，立即检查实际温度、转速及硬件控制状态。
+**等待温度**　即使面板仍显示温度，温控曲线也可能暂时收不到新样本。采样超时时，FanTemp 会暂停整套软件调速并尝试交还硬件，保留自动控制开关和原方案。超时持续时只提醒一次。原温度源恢复有效采样、设备和原方案的控制权限核验通过后，调速会自动继续，无需重新开启。主动停止后不会自动继续。
+
+**控制已停止**　温度源丢失、读数无效、接口变更、控制冲突或写入失败时，FanTemp 会停止整套软件控制并尝试交还硬件。排除故障后需手动启用。
+
+收到暂停、停控或交还失败的提示时，请立即检查实际温度、转速及硬件控制状态。当前版本仍需实机验证，强制终止、崩溃或驱动故障后无法保证恢复。
+
+托盘通知和「风扇控制」页会显示原因。提示中的箭头从温度源指向关联的风扇接口。可按时间在 `data/FanTemp_Error.log` 中核对故障记录，排查时只分享相关行并遮盖设备信息。
 
 ### 6. 备份、恢复与迁移
 
@@ -92,9 +100,10 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 
 ### 2. Choosing devices and sensors
 
-- **CPU Clock** — The default is **Auto (overall speed)**. Where available, choose performance, efficiency or low-power efficiency cores to see the average of valid readings for that group. If no groups are available, the selector is hidden. When a saved group is unsupported on another PC, the panel shows overall speed and keeps your preference.
+- **CPU Clock** — The default is **Auto (overall speed)**. Where available, choose performance, efficiency or low-power efficiency cores to see the average of valid readings for that group. Without selectable groups, the clock selector stays on the left and shows a disabled automatic setting. The panel uses overall speed and keeps your preference for other PCs.
 - **CPU Volt** — **Auto (VID first)** uses the highest valid per-core VID in the current sample. It then tries processor-wide VID, VR VOUT, Vcore and other recognized core voltage readings, in that order. VID is the voltage requested by the processor and can differ from the measured supply voltage. A manual selection shows `--` if that source is unavailable. The selector is hidden if there are no sources and no saved manual choice. The label follows the source unless you set a custom name.
 - **CPU, GPU, motherboard and drive temperatures** — The lists show available sensors and their latest readings. Automatic CPU selection tries package or Tctl/Tdie, then Tdie, Tctl and the hottest valid core. The GPU defaults to core temperature. Individual cores, hot spots and memory sensors are selectable where available. Changing the preferred GPU or drive resets its temperature selection to automatic. A missing manual sensor shows `--`.
+- **Waiting for sensors.** When hardware is busy, the settings page keeps your selection and retries automatically. The list may briefly show a waiting message when you first open the page or switch devices. A saved sensor is marked as missing only after a successful scan.
 - **Temperature sources.** The panel, taskbar and history share the display selection. Thermal alerts keep their default sensors. Each fan curve uses its own source. Check it separately when changing the displayed temperature.
 - **GPU** — Automatic selection prefers a recognized discrete GPU. To monitor integrated graphics, select that adapter under **GPU**. GPU metrics use one adapter. Load uses the highest valid engine or driver core activity on that adapter. Discrete GPUs prefer resident dedicated memory, while integrated Intel GPUs prefer shared memory.
 - **Disk** — Automatic mode totals reads and writes separately across physical drives. Multiple partitions on a drive count once. Temperature comes from one drive. Select a specific drive to see its speed and temperature together. Temperature is normally checked every 30 seconds on demand. If alerts are enabled and the default sensor reaches the threshold, FanTemp checks again after about 5 seconds. It skips drives detected as asleep and can reuse readings for idle drives. Fan curves tied to drive temperature can still cause disk activity.
@@ -104,7 +113,8 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 
 - **Rate** — The default interval is 1000 ms. Switching apps, showing only the taskbar or hiding the panel keeps the selected interval. The panel and taskbar share readings. Fan control, drive temperature checks and history aggregation have separate intervals.
 - **Missing values** — Readings appear as devices become ready. Some clocks, usage figures and network speeds need two samples. The panel shows `--` while a reading is unavailable. If this persists, check the selected device, sensor and driver. Section 4 explains how the fan control list handles missing RPM.
-- **Clocks and load** — System counters are on by default. CPU usage prefers idle cycle counts and falls back to other readings when needed. Overall CPU speed prefers the current frequency reported by Windows. GPU clock shows the current graphics frequency, which can drop at idle. Both clocks default to two decimal places in GHz. Set the unit to MHz in **Monitor Items** for whole numbers. The maximum values under **Calibration** scale the bars.
+- **Clocks and load** — System counters are on by default. CPU usage prefers idle cycle counts and falls back to other readings when needed. Overall CPU speed prefers the current frequency reported by Windows. GPU clock shows the current graphics frequency, which can drop at idle. Both clocks default to two decimal places in GHz. Set the unit to MHz in **Monitor Items** for whole numbers.
+- **Calibration** — In **System**, each bar shows its upper limit and source. **Auto** uses a matching hardware or driver value. **Default** uses a preset. Edit any value and apply to keep a **Manual** limit. Clear the field or click ↺ to restore automatic detection, with a preset if detection fails. Calibration affects only the display and leaves hardware power limits, fan control and alert thresholds unchanged.
 - **Power and voltage** — Discrete GPUs prefer board or package power. Integrated or unclassified AMD GPUs use only trusted graphics core power readings. For a uniquely matched NVIDIA GPU without a direct reading, FanTemp tries to average valid total power samples from the last second. GPU voltage depends on hardware and driver support. Battery charging is positive and discharging is negative.
 - **Units** — Temperatures and percentages display as whole numbers. Used RAM displays in GB with one decimal place. Network and disk rates use whole KB/s, one decimal place for MB/s and two for GB/s. The taskbar omits /s by default.
 - **FPS** — Allow a few seconds after enabling it. The bundled PresentMon measures frame submissions by the foreground game or app over the last second. When you open FanTemp settings, it can continue tracking the previous app while it renders. If no foreground frames are available, FanTemp uses desktop compositor frames. A static desktop, too few samples or a failed capture can produce `--`. No separate RTSS installation is needed.
@@ -112,7 +122,7 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 
 ### 4. Identifying fans and pumps
 
-- **Choose a speed sensor.** Select the CPU fan, pump or case fan under **System**. You can also click `CPU.Fan`, `CPU.Pump` or `CASE.Fan` in **Monitor Items** to jump to the selector. Check the header, RPM and device model, then click **Apply**. If automatic mode cannot identify a case fan, the panel shows `--`. A sensor reporting zero shows 0 RPM.
+- **Choose a speed sensor.** Under **System**, check the header, RPM and device model, select a sensor for the CPU fan, pump or case fan, then click **Apply**. Under **Monitor Items**, choose which speeds to display. If automatic mode cannot identify a case fan, the panel shows `--`. A sensor reporting zero shows 0 RPM.
 - **Find adjustable outputs.** Right-click the panel or tray icon and choose **Fan control → Settings**. The list groups controllable outputs by device model. CPU fans, case fans and pumps usually appear under the motherboard. Read-only speed and temperature sensors have no separate control rows.
 - **Read the columns.** The panel, taskbar, hardware details and fan control share speed samples. The control list pairs a unique output and a unique same-name speed sensor on the same device. Both a measured zero and a missing match display as 0 RPM with a blank percentage. This alone cannot confirm a stopped fan. Above zero RPM, hardware-reported duty takes priority, including a reported 0%. A software request alone is marked **Commanded**. The percentage stays blank when neither is available.
 - **Check the wiring.** Speed sensor and control numbers can differ even when only one motherboard sensor shows a steady positive speed. Check the board and BIOS labels, such as CPU_FAN, CHA_FAN or SYS_FAN. Under **Edit**, a name applies to the current profile and leaves the control binding intact.
@@ -129,7 +139,13 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 5. Select **Enable automatic control**, then **Apply** or **OK**. Review each connector and its rule. Choose **Enable control** or **Apply changes** to confirm. **Back to editing** or Esc returns to the draft. Changing a running plan also requires confirmation. Selecting a profile directly from the tray requests activation after review and a successful save.
 6. To stop control and keep it off, choose **Fan control → Stop control** and verify recovery. A normal exit attempts to release the outputs. If automatic control remains enabled in the saved settings, the next launch tries to resume it after checking the user, outputs and sources. **Settings → System → Tray animation** is on by default. The icon pauses when control stops. Its speed is independent of RPM.
 
-**If something goes wrong** — Missing or stale temperature inputs stop software control for the entire plan and trigger an attempt to return control to hardware. This development build still needs testing on real hardware. Recovery after a forced exit, crash or driver failure is not guaranteed. Stop control and immediately check temperatures, actual speeds and hardware control status.
+**Waiting for temperature** — A curve may stop receiving fresh samples while the panel still shows a temperature. If sampling times out, FanTemp pauses the entire plan and tries to return control to hardware. It keeps your plan and automatic control setting. You get one notification if the timeout persists. Control resumes automatically after the original sources provide fresh, valid readings and the device and permission checks pass. Stopping control yourself prevents automatic resumption.
+
+**Control stopped** — A missing sensor, invalid reading, changed fan channel, control conflict or failed write stops the entire plan. FanTemp tries to return control to hardware. Resolve the issue before enabling control again manually.
+
+If FanTemp reports a pause, a stop or a failure to restore hardware control, immediately check temperatures, actual fan speeds and hardware control status. This build still needs testing on real hardware. Recovery after a forced exit, crash or driver failure is not guaranteed.
+
+The tray notification and the **Fan control** page show the reason. An arrow points from the temperature source to the associated fan channel. Look up the incident by time in `data/FanTemp_Error.log`. Share only the relevant lines and redact device details.
 
 ### 6. Backups, recovery and moving the app
 

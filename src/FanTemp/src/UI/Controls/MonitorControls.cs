@@ -60,29 +60,15 @@ namespace FanTemp.src.UI.Controls
             this.Height = MonitorLayout.H_ROW;
             this.BackColor = Color.White;
 
-            Label ItemLabel(string text)
+            static Label ItemLabel(string text) => new()
             {
-                Label label;
-                if (item.Key is "CPU.Fan" or "CPU.Pump" or "CASE.Fan")
-                {
-                    var link = new LinkLabel
-                    {
-                        LinkColor = Color.FromArgb(0, 95, 184),
-                        AccessibleName = LanguageManager.T("Items." + item.Key) + " · " + LanguageManager.T("Menu.SystemHardwar")
-                    };
-                    link.LinkClicked += (_, _) => (FindForm() as SettingsForm)?.SelectFanSource(item.Key);
-                    label = link;
-                    text += "  ›";
-                }
-                else label = new Label();
-                label.Text = text;
-                label.Location = new Point(MonitorLayout.X_COL1, UIUtils.S(14));
-                label.Size = new Size(UIUtils.S(110), UIUtils.S(20));
-                label.AutoEllipsis = true;
-                label.ForeColor = UIColors.TextSub;
-                label.Font = UIFonts.Regular(8F);
-                return label;
-            }
+                Text = text,
+                Location = new Point(MonitorLayout.X_COL1, UIUtils.S(14)),
+                Size = new Size(UIUtils.S(110), UIUtils.S(20)),
+                AutoEllipsis = true,
+                ForeColor = UIColors.TextSub,
+                Font = UIFonts.Regular(8F)
+            };
 
             _lblId = ItemLabel(item.Key);
             string labelResolved = MetricLabelResolver.ResolveLabel(item);

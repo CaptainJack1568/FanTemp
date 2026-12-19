@@ -226,9 +226,7 @@ namespace FanTemp
                 bool sources = Application.OpenForms.OfType<src.UI.SettingsForm>().Any(f => f.ShowsSources);
                 var (sample, readings) = await Task.Run(() => _mon.UpdateAll(readFans, sources, showHardware));
                 if (_disposed || _form.IsDisposed) return;
-                foreach (var (key, value) in readings)
-                    if (value.HasValue && key is "CPU.Clock" or "CPU.Power" or "GPU.Clock" or "GPU.Power")
-                        _cfg.UpdateMaxRecord(key, value.Value);
+                if (sample.Limits != null) HardwareCalibration.Accept(_cfg, sample.Limits);
 
                 float? CurrentValue(string key) => readings.TryGetValue(key, out var value) ? value :
                     FanReadings.IsFan(key) ? sample.Get(key) : _mon.Get(key);

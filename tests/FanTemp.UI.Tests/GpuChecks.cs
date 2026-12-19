@@ -28,7 +28,7 @@ internal static class GpuChecks
     {
         var cfg = new Settings
         {
-            PreferSystemCounters = false, RecordedMaxGpuClock = 1000,
+            PreferSystemCounters = false, ManualCalibration = new() { ["GPU.Clock"] = 1000 },
             MonitorItems = [
                 new() { Key = "CPU.Clock", VisibleInPanel = true },
                 new() { Key = "CPU.Load", VisibleInPanel = true },
@@ -55,7 +55,7 @@ internal static class GpuChecks
         var first = Task.Run(() => Capture(false)).GetAwaiter().GetResult();
         ((FanSpeedChecks.ReadOnlyProxy)core).Values["get_Value"] = 0f;
         check(first["GPU.Load"] == 25 && provider.GetValue("GPU.Load") == 25 &&
-            first["GPU.Clock"] == 1500 && cfg.RecordedMaxGpuClock == 1000,
+            first["GPU.Clock"] == 1500 && cfg.ManualCalibration["GPU.Clock"] == 1000,
             "same tick reuses the captured reading without saving calibration on the worker");
         check(first["CPU.Clock"] == null && first["CPU.Load"] == null && !first.ContainsKey("GPU.Power"),
             "missing CPU values captured once and disabled metrics skipped");

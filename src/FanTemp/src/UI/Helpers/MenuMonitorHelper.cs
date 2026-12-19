@@ -39,42 +39,6 @@ namespace FanTemp.src.UI.Helpers
             monitorRoot.DropDownItems.Add(pluginMgr);
             monitorRoot.DropDownItems.Add(new ToolStripSeparator());
 
-            // --- 内部辅助函数：首次开启时的最大值设定引导 ---
-            void CheckAndRemind(string name)
-            {
-                if (cfg.MaxLimitTipShown) return;
-
-                string msg = cfg.Language == "zh"
-                    ? $"您是首次开启 {name}。\n\n建议设置一下“电脑{name}”实际最大值，让进度条显示更准确。\n\n是否现在去设置？\n\n点“否”将不再提示，程序将在高负载时（如大型游戏时）进行动态学习最大值"
-                    : $"First launch of {name}.\n\nSet the actual maximum value for accurate progress bar display.\n\nGo to settings now?\n\nSelect \"No\" to skip permanently. App will auto-learn max value in high-load scenarios (e.g., gaming).";
-
-                cfg.MaxLimitTipShown = true;
-                cfg.Save();
-
-                if (MessageBox.Show(msg, "FanTemp Setup", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                {
-                    try
-                    {
-                        using (var f = new FanTemp.src.UI.SettingsForm(cfg, ui, form))
-                        {
-                            f.SwitchPage("System"); // 跳转到可以设置最大值的页面
-                            f.ShowDialog(form);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show("设置面板启动失败: " + ex.Message);
-                    }
-                }
-            }
-
-            // --- 内部辅助函数：判断是否为需要校准的硬件项 ---
-            bool IsHardwareItem(string key)
-            {
-                return (key.Contains("Clock") || key.Contains("Power") || 
-                       key.Contains("Fan") || key.Contains("Pump")) && !key.Contains("BAT");
-            }
-
             // [Optimization] Shared handler for Taskbar items
             EventHandler onTaskbarItemCheck = (s, e) => 
             {
@@ -84,27 +48,6 @@ namespace FanTemp.src.UI.Helpers
                     cfg.Save();
                     // 在菜单交互中，无需重建菜单 (rebuildMenus: false)
                     AppActions.ApplyMonitorLayout(ui, form, rebuildMenus: false);
-
-                    if (item.Checked && IsHardwareItem(conf.Key))
-                    {
-                        // [Refactor] Use unified resolver instead of outdated DisplayLabel property
-                        string full = MetricLabelResolver.ResolveLabel(conf);
-                        if (string.IsNullOrEmpty(full))
-                        {
-                            full = LanguageManager.T("Items." + conf.Key);
-                            if (full.StartsWith("Items.")) 
-                            {
-                                full = conf.Key;
-                                // [Fix] Handle untranslated plugin keys (e.g. DASH.UniversalAPI.0.val)
-                                if (full.StartsWith("DASH.") && full.Contains("."))
-                                {
-                                    int lastDot = full.LastIndexOf('.');
-                                    if (lastDot >= 0) full = full.Substring(lastDot + 1);
-                                }
-                            }
-                        }
-                        CheckAndRemind(full);
-                    }
                 }
             };
 
@@ -117,18 +60,6 @@ namespace FanTemp.src.UI.Helpers
                     cfg.Save();
                     // 在菜单交互中，无需重建菜单 (rebuildMenus: false)
                     AppActions.ApplyMonitorLayout(ui, form, rebuildMenus: false);
-
-                    if (item.Checked && IsHardwareItem(conf.Key))
-                    {
-                        string full = conf.DisplayLabel;
-                        if (string.IsNullOrEmpty(full))
-                        {
-                             // [Optimization] Intern the key to prevent duplicates
-                             full = LanguageManager.T(UIUtils.Intern("Items." + conf.Key));
-                             if (full.StartsWith("Items.")) full = conf.Key;
-                        }
-                        CheckAndRemind(full);
-                    }
                 }
             };
 
@@ -181,10 +112,6 @@ namespace FanTemp.src.UI.Helpers
                     // 3. 事件与提示
                     itemMenu.CheckedChanged += onTaskbarItemCheck;
 
-                    // 4. 鼠标悬停提示
-                    if (IsHardwareItem(itemConfig.Key))
-                        itemMenu.ToolTipText = LanguageManager.T("Menu.CalibrationTip");
-
                     monitorRoot.DropDownItems.Add(itemMenu);
                 }
             }
@@ -224,9 +151,6 @@ namespace FanTemp.src.UI.Helpers
 
                     itemMenu.CheckedChanged += onPanelItemCheck;
 
-                    if (IsHardwareItem(itemConfig.Key))  
-                        itemMenu.ToolTipText = LanguageManager.T("Menu.CalibrationTip");
-                        
                     return itemMenu;
                 }
 

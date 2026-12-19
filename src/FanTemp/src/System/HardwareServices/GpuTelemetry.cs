@@ -108,7 +108,21 @@ internal sealed class GpuTelemetry : IDisposable
     }
 
     // A zero power report cannot distinguish idle from an unsupported reading.
-    internal float? Power => Sleeping ? null : _sampleWatts ?? ReadPositive(_power, 1200f);
+    internal float? Power => PowerReading().Watts;
+    internal string? PowerSource => PowerReading().Source;
+
+    private (float? Watts, string? Source) PowerReading()
+    {
+        if (Sleeping) return default;
+        if (_sampleWatts.HasValue) return (_sampleWatts, "GPU Board Power");
+        foreach (var sensor in _power)
+            if (sensor.Value is float value and > 0 and <= 1200) return (value, sensor.Name);
+        return default;
+    }
+
+    internal (float? Clock, float? Power) ReadNvidiaLimits(GenericGpu gpu) =>
+        (_samples ??= new NvidiaPowerSamples(gpu.Name, gpu.DeviceId)).ReadLimits();
+
     internal float? Voltage => Sleeping ? null : ReadPositive(_voltage, 3f);
 
     internal void RefreshPower(IHardware gpu)

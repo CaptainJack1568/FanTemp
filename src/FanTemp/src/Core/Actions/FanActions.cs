@@ -12,7 +12,7 @@ internal static class FanActions
     public static readonly string[] ModeNames = ["Normal", "Quiet", "Performance", "Game"];
     private static System.Windows.Forms.Timer? _observer;
     private static long _restoreUntil;
-    private static string? _lastError;
+    private static FanFault? _lastFault;
     private static string T(string name) => LanguageManager.T("Fan." + name);
     private static FanRuntime? Runtime => HardwareMonitor.Instance?.Fans;
 
@@ -87,6 +87,8 @@ internal static class FanActions
     public static void Start(MainForm form, Settings cfg)
     {
         if (cfg.Fans.Enabled) _restoreUntil = Environment.TickCount64 + 20000;
+        FanFault? observedWait = null;
+        long notifyAt = 0;
         _observer = new System.Windows.Forms.Timer { Interval = 1000 };
         _observer.Tick += (_, _) =>
         {
@@ -99,18 +101,54 @@ internal static class FanActions
                 else Apply(cfg);
                 return;
             }
-            if (snapshot.Error == null) { _lastError = null; return; }
+            // Waiting is part of the approved session. Never clear the switch or binding here.
+            if (snapshot.Waiting is { } waiting)
+            {
+                if (!ReferenceEquals(observedWait, waiting))
+                {
+                    observedWait = waiting;
+                    notifyAt = Environment.TickCount64 + FanRuntime.SampleTimeout(cfg.Fans.IntervalMs);
+                    LogFault(waiting);
+                }
+                if (Environment.TickCount64 >= notifyAt)
+                {
+                    notifyAt = long.MaxValue;
+                    form.ShowNotification(T("Title"), T("WaitingNotice") + " " + FanLabels.Waiting(snapshot), ToolTipIcon.Warning);
+                }
+                return;
+            }
+            observedWait = null;
+            if (snapshot.Fault is not { } fault) { _lastFault = null; return; }
             if (cfg.Fans.Enabled)
             {
                 cfg.Fans.Enabled = false;
                 cfg.FanBinding = "";
                 cfg.Save();
             }
-            if (_lastError != snapshot.Error)
-                form.ShowNotification(T("Title"), LanguageManager.T(snapshot.Error), ToolTipIcon.Warning);
-            _lastError = snapshot.Error;
+            if (ReferenceEquals(_lastFault, fault)) return;
+            _lastFault = fault;
+            string message = FanLabels.Error(snapshot);
+            if (fault.ChannelId != null) message = T("Stopped") + " · " + message;
+            form.ShowNotification(T("Title"), message, ToolTipIcon.Warning);
+            LogFault(fault);
         };
         _observer.Start();
+    }
+
+    // One line per incident, never per sample. The control loop has already
+    // attempted to release its outputs, and the hardware lock is not held here.
+    internal static void LogFault(FanFault fault)
+    {
+        try
+        {
+            Directory.CreateDirectory(PortablePaths.DataDirectory);
+            File.AppendAllText(PortablePaths.ErrorLog,
+                $"[{fault.Time:O}] [FanControl] {JsonSerializer.Serialize(fault)}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"[FanControl] {ex.Message}");
+        }
     }
 
     public static void Apply(Settings cfg)

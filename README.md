@@ -3,7 +3,7 @@
 <p align="center"><strong>Windows 桌面与任务栏硬件监控 · 自定义风扇曲线</strong></p>
 <p align="center">简体中文　·　<a href="README.en.md">English</a></p>
 <p align="center">
-  <strong>V1.0.0 · Windows x64</strong>　·　<a href="https://github.com/CaptainJack1568/FanTemp/releases/download/v1.0.0/FanTemp-V1.0.0-Portable-win-x64.zip"><strong>下载便携版</strong></a>　·　<a href="https://github.com/CaptainJack1568/FanTemp/releases/tag/v1.0.0">版本说明</a>　·
+  <strong>V1.1.0 · Windows x64</strong>　·　<a href="https://github.com/CaptainJack1568/FanTemp/releases/download/v1.1.0/FanTemp-V1.1.0-Portable-win-x64.zip"><strong>下载便携版</strong></a>　·　<a href="https://github.com/CaptainJack1568/FanTemp/releases/tag/v1.1.0">版本说明</a>　·
   <a href="PORTABLE.md">使用说明</a>
 </p>
 
@@ -18,7 +18,7 @@
 ## 第一次使用
 
 1. 确认已安装 [.NET 10 桌面运行时 x64](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。便携版不含运行时。
-2. 将 `FanTemp-V1.0.0-Portable-win-x64.zip` 完整解压到可写文件夹。保留同级的 `resources`，双击 `FanTemp.exe`。程序会请求管理员权限，设置和历史记录保存在 `data`。
+2. 将 `FanTemp-V1.1.0-Portable-win-x64.zip` 完整解压到可写文件夹。保留同级的 `resources`，双击 `FanTemp.exe`。程序会请求管理员权限，设置和历史记录保存在 `data`。
 3. 右击面板或托盘图标，打开 **设置面板 → 监控项显示**，分别为主界面和任务栏选择项目。想看风扇转速或 FPS 时，勾选对应项目并点击 **应用**。
 
 **只看数据时，保持风扇控制关闭即可。** 新配置默认不接管风扇。右键菜单的 **语言/Language** 支持简体中文、繁体中文、英语、德语、西班牙语、法语、日语、韩语和俄语。

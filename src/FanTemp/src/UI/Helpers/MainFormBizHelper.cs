@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using FanTemp.src.Core;
 using FanTemp.src.Core.Actions;
+using FanTemp.src.SystemServices;
 
 namespace FanTemp.src.UI.Helpers
 {
@@ -42,7 +43,8 @@ namespace FanTemp.src.UI.Helpers
             _ui = ui;
             _winHelper = winHelper;
             _tray = new NotifyIcon();
-            _trayAnimation = new TrayFanAnimation(icon => _tray.Icon = icon, () => _cfg.Fans.Enabled);
+            _trayAnimation = new TrayFanAnimation(icon => _tray.Icon = icon,
+                () => _cfg.Fans.Enabled && HardwareMonitor.Instance?.Fans.Snapshot.Waiting == null);
         }
 
         public void Initialize()

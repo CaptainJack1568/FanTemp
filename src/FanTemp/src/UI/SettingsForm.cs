@@ -27,14 +27,13 @@ namespace FanTemp.src.UI
         private string _currentKey = "";
         internal bool ShowsFans => _currentKey == "Fans" && Visible && WindowState != FormWindowState.Minimized;
         internal bool ShowsSources => _currentKey == "System" && Visible && WindowState != FormWindowState.Minimized;
-        internal void SelectFanSource(string key)
-        {
-            SwitchPage("System");
-            if (_pages["System"] is SystemHardwarPage page) page.OpenSource(key);
-        }
         internal void RefreshSources(FanReadings sample)
         {
-            if (_pages["System"] is SystemHardwarPage page) page.RefreshSources(sample.Sources);
+            if (_pages["System"] is SystemHardwarPage page)
+            {
+                if (sample.Limits != null) HardwareCalibration.Accept(_draftCfg, sample.Limits);
+                page.RefreshSources(sample.Sources);
+            }
         }
         internal void RefreshFanSpeeds()
         {
@@ -268,6 +267,12 @@ namespace FanTemp.src.UI
         private void ApplySettings(bool close, byte[]? reviewed = null)
         {
             if (_review != null) return;
+            if (_pages["System"] is SystemHardwarPage system && !system.CommitCalibration())
+            {
+                SwitchPage("System");
+                system.FocusInvalidCalibration();
+                return;
+            }
             bool fansChanged = FanActions.Changed(_cfg, _draftCfg);
             bool Review(FanSnapshot snapshot, byte[] hash)
             {
@@ -310,6 +315,7 @@ namespace FanTemp.src.UI
                 MessageBox.Show("为了防止所有可交互入口都被死锁（隐藏或穿透+隐藏托盘），已强制显示托盘图标。", "FanTemp", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
+            HardwareCalibration.Accept(_draftCfg, _cfg.DetectedLimits);
             var pending = _cfg.DeepClone();
             SettingsChanger.Merge(pending, _draftCfg);
             if (!pending.TrySave())

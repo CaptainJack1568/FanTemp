@@ -34,6 +34,29 @@ internal static class FanLabels
 
     internal static string Channel(FanDevice device) => $"{DeviceGroup(device)} · {Port(device.Name)}";
 
+    internal static string Error(FanSnapshot snapshot) => Describe(snapshot.Error, snapshot.Fault);
+    internal static string Waiting(FanSnapshot snapshot) => Describe(snapshot.Waiting?.Code, snapshot.Waiting);
+
+    private static string Describe(string? code, FanFault? fault)
+    {
+        if (code == null) return "";
+        string reason = LanguageManager.T(code);
+        if (fault == null) return reason;
+
+        string? source = fault.SensorName ?? fault.SensorId;
+        if (source != null)
+        {
+            string sensor = Port(source);
+            if (sensor.StartsWith("CPU ", StringComparison.OrdinalIgnoreCase) ||
+                sensor.StartsWith("GPU ", StringComparison.OrdinalIgnoreCase)) source = sensor;
+        }
+        string? channel = fault.ChannelName ?? fault.ChannelId;
+        if (source != null && channel != null) channel = Port(channel);
+        if (source != null) reason += " · " + source;
+        if (channel != null) reason += (source == null ? " · " : " → ") + channel;
+        return reason;
+    }
+
     internal static string TemperatureGroup(string model, FanSnapshot snapshot)
     {
         var board = snapshot.Devices.FirstOrDefault(d => (d.Kind == HardwareType.SuperIO || d.BoardModel != null)

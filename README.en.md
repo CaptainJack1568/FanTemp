@@ -3,7 +3,7 @@
 <p align="center"><strong>Windows desktop and taskbar monitoring with custom fan curves</strong></p>
 <p align="center"><a href="README.md">简体中文</a>　·　English</p>
 <p align="center">
-  <strong>V1.0.0 · Windows x64</strong> · <a href="https://github.com/CaptainJack1568/FanTemp/releases/download/v1.0.0/FanTemp-V1.0.0-Portable-win-x64.zip"><strong>Download portable ZIP</strong></a> · <a href="https://github.com/CaptainJack1568/FanTemp/releases/tag/v1.0.0">Release notes</a> ·
+  <strong>V1.1.0 · Windows x64</strong> · <a href="https://github.com/CaptainJack1568/FanTemp/releases/download/v1.1.0/FanTemp-V1.1.0-Portable-win-x64.zip"><strong>Download portable ZIP</strong></a> · <a href="https://github.com/CaptainJack1568/FanTemp/releases/tag/v1.1.0">Release notes</a> ·
   <a href="PORTABLE.md#english">User guide</a>
 </p>
 
@@ -18,7 +18,7 @@ Watch CPU and GPU temperatures and fan speeds on your desktop, or keep a few rea
 ## Get started
 
 1. Check that the [.NET 10 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) is installed. The portable build uses the system runtime.
-2. Extract all of `FanTemp-V1.0.0-Portable-win-x64.zip` to a writable folder. Keep `resources` beside `FanTemp.exe` and run the executable. FanTemp requests administrator access and saves settings and history in `data`.
+2. Extract all of `FanTemp-V1.1.0-Portable-win-x64.zip` to a writable folder. Keep `resources` beside `FanTemp.exe` and run the executable. FanTemp requests administrator access and saves settings and history in `data`.
 3. Right-click the panel or tray icon and open **Settings → Monitor Items**. Choose separate items for the desktop and taskbar. To see fan speeds or FPS, enable those items and click **Apply**.
 
 **For monitoring alone, leave fan control off.** It starts disabled on a fresh configuration. The **Language** menu offers English, Simplified Chinese, Traditional Chinese, German, Spanish, French, Japanese, Korean and Russian.

@@ -26,14 +26,14 @@ namespace FanTemp.src.Core.Actions
                 
                 // 其他运行时状态
                 "LastAutoDisk",
-                "ScreenDevice", "MaxLimitTipShown",
+                "ScreenDevice",
                 
                 // 流量统计 (累加值)
                 "TotalUpload", "TotalDownload",
                 "SessionUploadBytes", "SessionDownloadBytes",
                 
                 // 时间戳
-                "LastAutoSaveTime", "LastAlertTime"
+                "LastAlertTime"
             };
 
             var props = typeof(Settings).GetProperties(BindingFlags.Public | BindingFlags.Instance);
@@ -45,6 +45,11 @@ namespace FanTemp.src.Core.Actions
                 if (runtimeProps.Contains(p.Name)) continue;
                 
                 // 2. 特殊处理集合类型
+                if (p.Name == nameof(Settings.ManualCalibration))
+                {
+                    live.ManualCalibration = new(draft.ManualCalibration);
+                    continue;
+                }
                 if (p.Name == nameof(Settings.Fans))
                 {
                     live.Fans = draft.Fans.DeepClone();

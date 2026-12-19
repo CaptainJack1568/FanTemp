@@ -48,7 +48,10 @@ static partial class Program
               PortablePaths.ErrorLog == Path.Combine(dataDir, "FanTemp_Error.log"), "portable data paths");
         UptimeChecks.Run(Check);
         GpuChecks.Run(Check);
+        GpuCalibrationChecks.Run(Check);
         CpuReadingChecks.Run(Check);
+        CpuCalibrationChecks.Run(Check);
+        CheckCalibration();
         NetworkChecks.Run(Check);
         BatteryChecks.Run(Check);
         TemperatureChecks.Run(Check);
@@ -70,6 +73,8 @@ static partial class Program
         foreach (string lang in langs)
         {
             LanguageManager.Load(lang);
+            CheckFanWaiting(lang);
+            CheckFanFaults(lang, data);
             CheckPanelIcon(lang);
             CheckLanguageChoices(langs, lang);
             CheckFanReview(lang);
@@ -178,11 +183,25 @@ static partial class Program
             Check(persisted.Fans.Enabled == false && persisted.Fans.Profiles.All(p => p.Channels.Count == 0), "read-only start");
             CheckBoard(lang, T, settingsDialog, preview);
             settingsDialog.SwitchPage("Monitor");
-            var link = Walk(settingsDialog).OfType<LinkLabel>().Single(c => c.Text == "CASE.Fan  ›");
-            typeof(LinkLabel).GetMethod("OnLinkClicked", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .Invoke(link, [new LinkLabelLinkClickedEventArgs(link.Links[0])]);
-            Check(Walk(settingsDialog).OfType<SystemHardwarPage>().Any(), "case metric opens hardware settings");
+            var monitor = Walk(settingsDialog).OfType<MonitorPage>().Single();
+            void CheckFanLabels(bool taskbar)
+            {
+                var rows = Walk(monitor).OfType<MonitorItemRow>().ToDictionary(row => row.Config.Key);
+                foreach (string key in new[] { "CPU.Fan", "CPU.Pump", "CASE.Fan" })
+                {
+                    var label = rows[key].Controls.OfType<Label>().Single(c => c.Visible && c.Left == MonitorLayout.X_COL1);
+                    string expected = taskbar ? LanguageManager.T("Items." + key) : key;
+                    Check(label.GetType() == typeof(Label) && label.Text == expected && !label.Font.Underline,
+                          $"plain {key} label in {lang}, taskbar={taskbar}");
+                }
+            }
+            CheckFanLabels(false);
+            Walk(monitor).OfType<Button>().Single(b => b.Text.EndsWith(" / " + LanguageManager.T("Menu.Horizontal"),
+                StringComparison.Ordinal)).PerformClick();
+            CheckFanLabels(true);
+            settingsDialog.SwitchPage("System");
             var sources = Walk(settingsDialog).OfType<SystemHardwarPage>().Single();
+            CheckCalibrationPage(lang, sources);
             sources.FillCpuClocks([("P", LanguageManager.T("Menu.PerformanceCores")),
                 ("E", LanguageManager.T("Menu.EfficiencyCores"))]);
             sources.FillCpuVoltages([("VID", LanguageManager.T("Menu.CoreVid")), ("VOUT", "VR VOUT"), ("Vcore", "Vcore")]);
@@ -223,26 +242,31 @@ static partial class Program
             }
             int step = rows[2].Top - rows[0].Top;
             int cpuTop = rows[0].Top + 2 * step;
-            void CheckSourceGrid(bool hasClock, bool hasVoltage)
+            void CheckSourceGrid(bool hasGroups, bool hasVoltage)
             {
-                Check(clock.Visible == hasClock && voltage.Visible == hasVoltage &&
-                      (!hasClock || Aligned(clock, pump) && rows[4].Top == cpuTop) &&
-                      (!hasVoltage || Aligned(voltage, hasClock ? chassis : pump) && rows[5].Top == cpuTop),
-                    $"optional CPU sources in {lang} ({hasClock}, {hasVoltage})");
+                Check(clock.Visible && clock.Enabled == hasGroups && voltage.Visible == hasVoltage &&
+                      Aligned(clock, pump) && rows[4].Top == cpuTop &&
+                      (hasGroups || clock.Items.Count == 1 && clock.Text == LanguageManager.T("Menu.Auto")) &&
+                      (!hasVoltage || Aligned(voltage, chassis) && rows[5].Top == cpuTop),
+                    $"stable CPU clock and voltage positions in {lang} ({hasGroups}, {hasVoltage})");
                 bool PairFits(int i)
                 {
                     int line = i / 2;
-                    if (line == 2) return true; // Optional CPU selectors checked above.
-                    if (line > 2 && !hasClock && !hasVoltage) line--;
+                    if (line == 2) return true; // CPU selectors checked above.
                     return rows[i].Visible && rows[i].Top == rows[0].Top + line * step &&
                         Aligned(rows[i].Controls.OfType<LiteComboBox>().Single(), i % 2 == 0 ? pump : chassis);
                 }
                 Check(step > 0 && rows[0].Left < rows[1].Left && Enumerable.Range(0, rows.Length).All(PairFits),
-                    $"hardware pairs stay aligned without empty rows in {lang} ({hasClock}, {hasVoltage})");
+                    $"hardware pairs stay aligned without empty rows in {lang} ({hasGroups}, {hasVoltage})");
             }
             CheckSourceGrid(true, true);
             sources.FillCpuClocks([]);
             CheckSourceGrid(false, true);
+            if (lang == "zh")
+            {
+                settingsDialog.DrawToBitmap(image, new Rectangle(Point.Empty, settingsDialog.Size));
+                image.Save(Path.Combine(AppContext.BaseDirectory, "zh-uniform-cpu.png"));
+            }
             sources.FillCpuVoltages([]);
             CheckSourceGrid(false, false);
             sources.FillCpuClocks([("P", LanguageManager.T("Menu.PerformanceCores")),
@@ -267,6 +291,32 @@ static partial class Program
         LanguageManager.Load("invalid");
         Check(LanguageManager.CurrentLang == "en", "fallback");
         Console.WriteLine($"{checks} UI checks passed");
+    }
+
+    static void CheckFanFaults(string lang, FanSnapshot data)
+    {
+        var stamp = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var fault = new FanFault("Fan.SampleStale", "case", "Mock board · SYS_FAN1", "gpu",
+            "Mock GPU · GPU Core", 28, stamp);
+        var snapshot = data with { Error = fault.Code, Fault = fault };
+        string message = FanTemp.src.UI.FanLabels.Error(snapshot);
+        Check(message == LanguageManager.T("Fan.SampleStale") + " · GPU Core → SYS_FAN1",
+              $"localized fault shows the source and channel in {lang}");
+        var channel = new FanFault("Fan.ChannelChanged", "case", "Mock board · SYS_FAN1");
+        Check(FanTemp.src.UI.FanLabels.Error(data with { Error = channel.Code, Fault = channel }) ==
+              LanguageManager.T(channel.Code) + " · Mock board · SYS_FAN1",
+              $"channel-only fault identifies the device in {lang}");
+        if (lang != "zh") return;
+        FanActions.LogFault(fault);
+        string line = File.ReadLines(PortablePaths.ErrorLog).Last();
+        using var json = System.Text.Json.JsonDocument.Parse(line[line.IndexOf('{')..]);
+        var entry = json.RootElement;
+        Check(line.StartsWith($"[{fault.Time:O}] [FanControl] ") &&
+              entry.GetProperty("Code").GetString() == fault.Code &&
+              entry.GetProperty("ChannelId").GetString() == "case" &&
+              entry.GetProperty("SensorId").GetString() == "gpu" &&
+              entry.GetProperty("SampleUtc").GetDateTime() == stamp && entry.GetProperty("Value").GetDouble() == 28,
+              "portable fault log records the original incident and sample");
     }
 
     static void WaitFor(Func<bool> condition, int timeoutMs = 2500)

@@ -66,26 +66,50 @@ Check(defaults.GetValue(id + "/control/value", "0") == "100" &&
       defaults.GetValue(id + "/control/mode", "0") == "0",
       "initialization does not enable software mode or prime the first write with zero");
 var start = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc);
-FanRuntime.SensorStatus Sample(int observedAt, int elapsed, int interval = 1000) =>
-    FanRuntime.SampleStatus(start.AddMilliseconds(observedAt), start, start.AddMilliseconds(elapsed), elapsed, interval);
+FanRuntime.SensorStatus Sample(int observedAt, int elapsed, int interval = 1000)
+{
+    var watch = new FanRuntime.SampleWatch(0, start, direct: false);
+    if (observedAt >= 0) watch.Observe(observedAt, start.AddMilliseconds(observedAt), 33);
+    return watch.Status(elapsed, interval);
+}
 Check(Sample(-1, 1000) == FanRuntime.SensorStatus.Priming, "never use a stale value from a previous session");
 Check(Sample(-1, 8000) == FanRuntime.SensorStatus.Stale, "absent timestamp expires");
 Check(Sample(3500, 4000) == FanRuntime.SensorStatus.Fresh, "new timestamp permits evaluation");
+Check(Sample(1000, 9000) == FanRuntime.SensorStatus.Fresh && Sample(1000, 9001) == FanRuntime.SensorStatus.Stale,
+      "a one-second sampling interval tolerates exactly eight seconds of timestamp age");
 Check(Sample(3500, 12000) == FanRuntime.SensorStatus.Stale, "frozen sensor times out");
 Check(Sample(100, 21000, 5000) == FanRuntime.SensorStatus.Fresh, "slow polling allows four LHM samples");
 Check(Sample(100, 30101, 5000) == FanRuntime.SensorStatus.Stale, "slow polling also expires");
+var package = new FanRuntime.SampleWatch(0, start, direct: true);
+package.Observe(1000, start, 33);
+package.Observe(9510, start, 33);
+Check(package.Status(9510, 1000) == FanRuntime.SensorStatus.Fresh,
+      "Intel package read renews a constant 33 C without waiting for a four-sample history entry");
+package.Observe(20547, start, 32);
+Check(package.Status(20547, 1000) == FanRuntime.SensorStatus.Fresh, "fresh Intel reading after an 11037 ms gap");
+package.Observe(30000, start, null);
+Check(package.Status(30000, 1000) == FanRuntime.SensorStatus.Stale, "invalid package data never renews freshness");
+var history = new FanRuntime.SampleWatch(0, start, direct: false);
+history.Observe(100, start, 33);
+Check(history.Status(100, 1000) == FanRuntime.SensorStatus.Priming, "prior session timestamp is not evidence");
+history.Observe(1000, start.AddSeconds(1), 33);
+history.Observe(9510, start.AddSeconds(1), 34);
+Check(history.Status(9510, 1000) == FanRuntime.SensorStatus.Stale, "a cached history timestamp cannot renew a sample");
+history.Observe(10000, start.AddHours(-1), 34);
+Check(history.Status(10000, 1000) == FanRuntime.SensorStatus.Fresh, "clock correction does not expire a new sample");
+FanFaultChecks.Run(Check);
 
-sealed class FakeControl : IControl
+sealed class FakeControl(ISensor? sensor = null, float initialValue = 0) : IControl
 {
     public readonly List<int> Log = [];
     public bool FailRestore { get; set; }
     public bool FailWrite { get; set; }
     public ControlMode ControlMode { get; private set; }
-    public float SoftwareValue { get; private set; }
+    public float SoftwareValue { get; private set; } = initialValue;
     public float MinSoftwareValue => 20.25f;
     public float MaxSoftwareValue => 94.75f;
     public Identifier Identifier => throw new NotSupportedException();
-    public ISensor Sensor => throw new NotSupportedException();
+    public ISensor Sensor => sensor ?? throw new NotSupportedException();
     public void SetSoftware(float value)
     {
         ControlMode = ControlMode.Software;

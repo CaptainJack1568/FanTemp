@@ -347,10 +347,8 @@ namespace FanTemp.src.Core
             var type = GetType(key);
             double checkValue = value;
 
-            // 对于动态范围的指标 (CPU频率, 功耗, 转速, FPS)，
-            // 状态判断应该基于它们相对于"历史最大值"的百分比，而不是绝对数值。
-            // 例如：如果 CPU 频率跑到了 历史最大值的 90%，就认为是高负载(红色)。
-            // 否则 4.0GHz 可能永远触发不了阈值。
+            // A display range is not an alarm threshold. Full speed can be normal.
+            if (HardwareCalibration.Find(key) != null) return STATE_SAFE;
             if (type is MetricType.Frequency or MetricType.Power or MetricType.RPM or MetricType.FPS or MetricType.Voltage or MetricType.Current)
             {
                  // [Refactor] Use GetAdaptivePercentage directly since we are already inside the adaptive type check block
@@ -426,14 +424,8 @@ namespace FanTemp.src.Core
             var cfg = Settings.Load();
             float max = 1.0f;
 
-            if (key == "CPU.Clock") max = cfg.RecordedMaxCpuClock;
-            else if (key == "CPU.Power") max = cfg.RecordedMaxCpuPower;
-            else if (key == "GPU.Clock") max = cfg.RecordedMaxGpuClock;
-            else if (key == "GPU.Power") max = cfg.RecordedMaxGpuPower;
-            else if (key == "CPU.Fan") max = cfg.RecordedMaxCpuFan;
-            else if (key == "CPU.Pump") max = cfg.RecordedMaxCpuPump;
-            else if (key == "CASE.Fan") max = cfg.RecordedMaxChassisFan;
-            else if (key == "GPU.Fan") max = cfg.RecordedMaxGpuFan;
+            if (HardwareCalibration.Find(key) is { } calibration)
+                return Math.Min(1.0, val / calibration.Resolve(cfg).Value);
             else if (key == "FPS") max = cfg.RecordedMaxFps;
             else if (key is "CPU.Voltage" or "GPU.Voltage") max = 1.6f;
             else if (key == "BAT.Power") max = 100f;

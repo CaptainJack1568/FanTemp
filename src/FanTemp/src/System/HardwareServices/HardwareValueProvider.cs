@@ -39,6 +39,7 @@ namespace FanTemp.src.SystemServices
         private string _lastPrefGpu = "";
         private CpuVoltage.Source _voltageSource;
         private List<FanMapper.Input> _fanInputs = [];
+        private readonly CalibrationSampler _calibration = new();
         
         public HardwareValueProvider(Computer c, Settings s, SensorMap map, NetworkManager net, DiskManager disk, FpsCounter fpsCounter, PerformanceCounterManager perfManager, object syncLock)
         {
@@ -132,17 +133,17 @@ namespace FanTemp.src.SystemServices
             void Bind(string key)
             {
                 sample.Bind(key, _manualSensorCache.GetValueOrDefault(key));
-                if (sample.Get(key) is int rpm)
-                {
-                    _tickCache[key] = rpm;
-                    if (rpm < 10000) _cfg.UpdateMaxRecord(key, rpm);
-                }
+                if (sample.Get(key) is int rpm) _tickCache[key] = rpm;
             }
             Bind("CPU.Fan");
             Bind("CPU.Pump");
             Bind("CASE.Fan");
             if (!_sensorMap.GpuReadings.Sleeping) Bind("GPU.Fan");
         }
+
+        internal CalibrationReadings ReadLimits(long now, bool cpuActive, bool gpuActive) =>
+            _calibration.Read(now, _computer, _sensorMap, _componentProcessor, cpuActive, gpuActive,
+                _fanInputs, _manualSensorCache);
 
         // A sensor can be registered on the first hardware update, after settings were bound.
         internal void RefreshCpuTemperature(IHardware cpu)

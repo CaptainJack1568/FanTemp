@@ -125,7 +125,8 @@ internal sealed partial class FanPage
             _live.Add(() =>
             {
                 test.Text = Runtime?.IsTesting == true ? T("CancelTest") : T("Test") + " · 5 s";
-                test.Enabled = device != null && channel.FixedPercent >= device.Minimum && channel.FixedPercent <= device.Maximum;
+                test.Enabled = _snapshot.Waiting == null && device != null &&
+                    channel.FixedPercent >= device.Minimum && channel.FixedPercent <= device.Maximum;
             });
             OutputSummary(channel);
             Caption(Row(40), T("Draft"), 0, WidthUnits);
@@ -210,8 +211,8 @@ internal sealed partial class FanPage
             var result = _preview.Evaluate(channel, sourceValues);
             var device = _snapshot.Devices.FirstOrDefault(d => d.Id == channel.Id);
             bool outside = device != null && result.Percent is int percent && (percent < device.Minimum || percent > device.Maximum);
-            string? issue = _snapshot.Error is { } error ? LanguageManager.T(error) : device == null ? T("Missing") :
-                result.MissingInput ? T("SourceMissing") : outside ? T("Invalid") : null;
+            string? issue = RuntimeIssue ?? (device == null ? T("Missing") :
+                result.MissingInput ? T("SourceMissing") : outside ? T("Invalid") : null);
             output.ForeColor = issue == null ? Accent : Warning;
             string target = result.Percent is int value ? value + "%" : T("Hardware");
             string sent = device?.Percent is int actual ? $"     ·     {T("Live")}  {actual}%" : "";

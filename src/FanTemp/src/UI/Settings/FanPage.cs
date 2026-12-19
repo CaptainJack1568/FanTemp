@@ -44,6 +44,8 @@ internal sealed partial class FanPage : SettingsPageBase
     private FanSettings Plan => Config.Fans;
     private FanProfile Profile => Plan.Profiles[Plan.Mode];
     private static FanRuntime? Runtime => HardwareMonitor.Instance?.Fans;
+    private string? RuntimeIssue => _snapshot.Error != null ? FanLabels.Error(_snapshot) :
+        _snapshot.Waiting != null ? FanLabels.Waiting(_snapshot) : null;
     private static int S(int n) => UIUtils.S(n);
     private static string T(string key) => LanguageManager.T("Fan." + key);
     private static Color Warning => Color.FromArgb(138, 82, 0);
@@ -416,9 +418,8 @@ internal sealed partial class FanPage : SettingsPageBase
         state.TextAlign = ContentAlignment.MiddleRight;
         _live.Add(() =>
         {
-            bool enabled = Runtime?.IsRunning == true;
-            state.Text = enabled ? "●  " + T("Active") : T("Stopped");
-            state.ForeColor = enabled ? Accent : UIColors.TextSub;
+            (state.Text, state.ForeColor) = _snapshot.Waiting != null ? ("●  " + T("WaitingTemp"), Warning) :
+                Runtime?.IsRunning == true ? ("●  " + T("Active"), Accent) : (T("Stopped"), UIColors.TextSub);
         });
         var rescan = Button(title, T("Rescan"), 424, 152, Rescan, height: 28);
         _live.Add(() => rescan.Enabled = !_rescanning && HardwareMonitor.Instance?.CanRescan == true);
@@ -449,8 +450,9 @@ internal sealed partial class FanPage : SettingsPageBase
         refresh.TextAlign = ContentAlignment.MiddleRight;
         _live.Add(() =>
         {
-            status.Text = _snapshot.Error == null ? T("Draft") : LanguageManager.T(_snapshot.Error);
-            status.ForeColor = _snapshot.Error == null ? UIColors.TextSub : Warning;
+            string? issue = RuntimeIssue;
+            status.Text = issue ?? T("Draft");
+            status.ForeColor = issue == null ? UIColors.TextSub : Warning;
         });
 
         // Only the runtime's controllable outputs create rows. Readings never add devices.

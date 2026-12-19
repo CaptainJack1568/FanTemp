@@ -35,9 +35,7 @@ internal sealed class WindowsGpuEngines : IDisposable
         if (string.IsNullOrEmpty(deviceId)) return;
         try
         {
-            if (CM_Locate_DevNodeW(out uint node, deviceId, 0) != 0) return;
-            ulong luid = ReadLuid(node, new Guid("60b193cb-5276-4d0f-96fc-f173abad3ec6"), 2);
-            if (luid == 0) luid = ReadLuid(node, new Guid("c50a3f10-aa5c-4247-b830-d6a6f8eaa310"), 3);
+            ulong luid = AdapterLuid(deviceId);
             if (luid == 0 || PdhOpenQueryW(0, 0, out var query) != 0) return;
             _query = query;
             if (PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", 0, out _counter) != 0)
@@ -48,6 +46,13 @@ internal sealed class WindowsGpuEngines : IDisposable
             _totals = new EngineTotals(luid);
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { Dispose(); }
+    }
+
+    internal static ulong AdapterLuid(string deviceId)
+    {
+        if (CM_Locate_DevNodeW(out uint node, deviceId, 0) != 0) return 0;
+        ulong luid = ReadLuid(node, new Guid("60b193cb-5276-4d0f-96fc-f173abad3ec6"), 2);
+        return luid != 0 ? luid : ReadLuid(node, new Guid("c50a3f10-aa5c-4247-b830-d6a6f8eaa310"), 3);
     }
 
     private static ulong ReadLuid(uint node, Guid category, uint id)

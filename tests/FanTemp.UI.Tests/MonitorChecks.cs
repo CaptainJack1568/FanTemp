@@ -218,6 +218,28 @@ internal static class MonitorChecks
             "SMB exclusion selection affects only the draft");
 
         var cpu = Box("CPU.Temp");
+        draft.PreferredCpuTemp = "/intelcpu/0/temperature/16";
+        page.FillTemperatureSource("CPU.Temp", null);
+        check(!cpu.Enabled && cpu.SelectedValue == draft.PreferredCpuTemp &&
+              cpu.Text == LanguageManager.T("Fan.Waiting") && live.PreferredCpuTemp == "",
+            "a busy first scan waits for the saved sensor instead of reporting it missing");
+        int attempts = 0;
+        page.RefreshPendingTemperatures((key, device) =>
+        {
+            attempts++;
+            check(key == "CPU.Temp" && device == "", "retry only the pending CPU temperature");
+            return [(draft.PreferredCpuTemp, "CPU Package · 33 °C")];
+        });
+        check(attempts == 1 && cpu.Enabled && cpu.SelectedValue == draft.PreferredCpuTemp && cpu.Text.Contains("33 °C"),
+            "the settings refresh restores the saved CPU sensor after a busy scan");
+        page.FillTemperatureSource("CPU.Temp", null);
+        page.RefreshPendingTemperatures((_, _) => null);
+        check(!cpu.Enabled && cpu.Text.Contains("33 °C") && cpu.SelectedValue == draft.PreferredCpuTemp,
+            "continued contention retains the last matched CPU choice");
+        page.RefreshPendingTemperatures((_, _) => [(draft.PreferredCpuTemp, "CPU Package · 34 °C")]);
+        page.RefreshPendingTemperatures((_, _) => throw new InvalidOperationException("completed discovery was retried"));
+        check(cpu.Enabled && cpu.Text.Contains("34 °C"), "retry stops after a successful scan");
+        Choose("CPU.Temp", 0);
         page.FillTemperatureSource("CPU.Temp", [("CPU.MaxCore", "Core Max · 72 °C"),
             ("cpu/0/temp/0", "CPU Package · 65 °C")]);
         check(cpu.SelectedValue == "" && cpu.Items[1]!.ToString() == "最高核心温度 · 72 °C" &&
@@ -227,9 +249,16 @@ internal static class MonitorChecks
         page.FillTemperatureSource("MOBO.Temp", [(board, "System · 42 °C")]);
         check(Box("MOBO.Temp").SelectedValue == board && Box("MOBO.Temp").Text.Contains("42 °C") &&
               draft.PreferredMoboTemp == board, "show the current board reading without rewriting a saved choice");
+        typeof(ComboBox).GetMethod("OnDropDown", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(cpu.Inner, [EventArgs.Empty]);
+        check(cpu.Enabled && cpu.Items.Count == 3, "busy discovery keeps the open list usable");
         Choose("CPU.Temp", 1);
+        page.RefreshPendingTemperatures((_, _) => [("CPU.MaxCore", "Core Max · 74 °C")]);
+        check(cpu.SelectedValue == "CPU.MaxCore" && cpu.Text.Contains("74 °C") && draft.PreferredCpuTemp == "CPU.MaxCore",
+            "a pending scan honors a new choice committed from the open list");
         page.FillTemperatureSource("CPU.Temp", []);
-        check(cpu.SelectedValue == "CPU.MaxCore" && draft.PreferredCpuTemp == "CPU.MaxCore" &&
+        check(cpu.Enabled && cpu.Text.Contains(LanguageManager.T("Fan.Missing")) &&
+              cpu.SelectedValue == "CPU.MaxCore" && draft.PreferredCpuTemp == "CPU.MaxCore" &&
               live.PreferredCpuTemp == "", "retain an offline temperature choice in the draft");
         page.FillTemperatureSource("CPU.Temp", [("cpu/0/temp/0", "CPU Package · 70 °C"),
             ("CPU.MaxCore", "Core Max · 76 °C")]);
@@ -237,7 +266,9 @@ internal static class MonitorChecks
 
         var clock = Box("CPU.Clock");
         page.FillCpuClocks([]);
-        check(!clock.Parent!.Visible && draft.PreferredCpuClock == "", "hide the entire clock row for uniform CPUs");
+        check(clock.Visible && !clock.Enabled && clock.Items.Count == 1 &&
+              clock.Text == LanguageManager.T("Menu.Auto") && draft.PreferredCpuClock == "",
+            "a uniform CPU shows a read-only automatic clock source");
         var voltage = Box("CPU.Voltage");
         page.FillCpuVoltages([]);
         check(!voltage.Parent!.Visible && draft.PreferredCpuVoltage == "", "no CPU voltage sources hides the selector");
@@ -252,7 +283,7 @@ internal static class MonitorChecks
         List<(string Value, string Label)> groups = [("P", LanguageManager.T("Menu.PerformanceCores")),
             ("E", LanguageManager.T("Menu.EfficiencyCores"))];
         page.FillCpuClocks(groups);
-        check(clock.Visible && clock.SelectedValue == "" && clock.Text == "自动（整体速度）" &&
+        check(clock.Visible && clock.Enabled && clock.SelectedValue == "" && clock.Text == "自动（整体速度）" &&
               clock.Items.Count == 3 && clock.Items[1]!.ToString() == "性能核", "show automatic and detected groups");
         Choose("CPU.Clock", 2);
         page.FillCpuClocks(null);
@@ -262,7 +293,8 @@ internal static class MonitorChecks
         page.FillCpuClocks([.. groups, ("LP", LanguageManager.T("Menu.LowPowerCores"))]);
         Choose("CPU.Clock", 3);
         page.FillCpuClocks([]);
-        check(!clock.Parent!.Visible && draft.PreferredCpuClock == "LP", "a uniform CPU keeps the portable preference");
+        check(clock.Visible && !clock.Enabled && clock.SelectedValue == "" && draft.PreferredCpuClock == "LP",
+            "a uniform CPU keeps the portable preference while using automatic speed");
         page.FillCpuClocks(groups);
         check(clock.SelectedValue == "LP" && clock.Text.StartsWith("自动（整体速度）") && clock.SelectedIndex != 0,
             "an unsupported group uses overall speed without overwriting the draft");
@@ -303,6 +335,22 @@ internal static class MonitorChecks
         Choose(nameof(Settings.PreferredDisk), 1);
         check(draft.PreferredDisk == "Second disk" && draft.PreferredDiskTemp == "" &&
               draft.PreferredCpuTemp == "CPU.MaxCore", "switching disk leaves CPU source unchanged");
+        check(new[] { "GPU.Temp", "DISK.Temp" }.All(key =>
+            !Box(key).Enabled && Box(key).Items.Count == 1 && Box(key).Text == LanguageManager.T("Fan.Waiting")),
+            "a busy scan after a device change removes the previous device's choices");
+        int busyReads = 0;
+        page.RefreshPendingTemperatures((_, _) => { busyReads++; return null; });
+        check(busyReads == 1, "a busy refresh does not wait for the same hardware lock twice");
+        page.RefreshPendingTemperatures((key, device) => (key, device) switch
+        {
+            ("GPU.Temp", "gpu/1") => [("gpu/1/temp/0", "GPU Core · 28 °C")],
+            ("DISK.Temp", "Second disk") => [("disk/1/temp/0", "Temperature · 37 °C")],
+            _ => throw new InvalidOperationException("retried an unrelated source or an old device")
+        });
+        check(Box("GPU.Temp").Enabled && Box("DISK.Temp").Enabled &&
+              Box("GPU.Temp").Items.Count == 2 && Box("DISK.Temp").Items.Count == 2 &&
+              draft.PreferredGpuTemp == "" && draft.PreferredDiskTemp == "",
+            "retry uses each new device and leaves its automatic selection intact");
         Choose("CPU.Temp", 0);
         check(draft.PreferredCpuTemp == "" && live.PreferredCpuTemp == "CPU.MaxCore", "restore automatic selection");
         Choose("CPU.Clock", 0);
