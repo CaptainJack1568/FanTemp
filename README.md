@@ -3,7 +3,7 @@
 <p align="center"><strong>Windows 桌面与任务栏硬件监控 · 自定义风扇曲线</strong></p>
 <p align="center">简体中文　·　<a href="README.en.md">English</a></p>
 <p align="center">
-  <strong>V1.0.0 · Windows x64</strong>　·　<a href="https://github.com/CaptainJack1568/FanTemp/releases/download/v1.0.0/FanTemp-V1.0.0-Portable-win-x64.zip"><strong>下载便携版</strong></a>　·　<a href="https://github.com/CaptainJack1568/FanTemp/releases/tag/v1.0.0">版本说明</a>　·
+  <strong>V1.0.0 · Windows x64</strong>　·　<a href="https://github.com/JackCoreLab/FanTemp/releases/download/v1.0.0/FanTemp-V1.0.0-Portable-win-x64.zip"><strong>下载便携版</strong></a>　·　<a href="https://github.com/JackCoreLab/FanTemp/releases/tag/v1.0.0">版本说明</a>　·
   <a href="PORTABLE.md">使用说明</a>
 </p>
 

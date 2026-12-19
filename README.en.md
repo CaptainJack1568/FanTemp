@@ -3,7 +3,7 @@
 <p align="center"><strong>Windows desktop and taskbar monitoring with custom fan curves</strong></p>
 <p align="center"><a href="README.md">简体中文</a>　·　English</p>
 <p align="center">
-  <strong>V1.0.0 · Windows x64</strong> · <a href="https://github.com/CaptainJack1568/FanTemp/releases/download/v1.0.0/FanTemp-V1.0.0-Portable-win-x64.zip"><strong>Download portable ZIP</strong></a> · <a href="https://github.com/CaptainJack1568/FanTemp/releases/tag/v1.0.0">Release notes</a> ·
+  <strong>V1.0.0 · Windows x64</strong> · <a href="https://github.com/JackCoreLab/FanTemp/releases/download/v1.0.0/FanTemp-V1.0.0-Portable-win-x64.zip"><strong>Download portable ZIP</strong></a> · <a href="https://github.com/JackCoreLab/FanTemp/releases/tag/v1.0.0">Release notes</a> ·
   <a href="PORTABLE.md#english">User guide</a>
 </p>
 
